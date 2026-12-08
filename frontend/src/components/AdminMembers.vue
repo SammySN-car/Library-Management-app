@@ -1,61 +1,74 @@
 <script setup>
-import { ref, onMounted } from 'vue'
-import axios from 'axios'
+import { computed, onMounted, ref } from 'vue'
+import api, { errorMessage } from '@/api/client'
 
 const members = ref([])
-const message = ref('')
-const isSuccess = ref(false)
-const token = localStorage.getItem('token')
+const loans = ref([])
+const query = ref('')
+const error = ref('')
 
-const fetchMembers = async () => {
-    try {
-        const response = await axios.get('http://localhost:5000/admin/members', {
-            headers: { Authorization: `Bearer ${token}` }
-        })
-        members.value = response.data.all_users
-    } catch (err) {
-        message.value = err.response?.data?.message || 'Failed to fetch members'
-        isSuccess.value = false
-    }
-}
+onMounted(async () => {
+  try {
+    const [m, l] = await Promise.all([api.get('/admin/members'), api.get('/borrows')])
+    members.value = m.data.all_users
+    loans.value = l.data.all_records
+  } catch (err) {
+    error.value = errorMessage(err)
+  }
+})
 
-onMounted(() => {
-    fetchMembers()
+const outBy = computed(() => {
+  const counts = {}
+  for (const l of loans.value) if (l.status === 'issued') counts[l.user_id] = (counts[l.user_id] || 0) + 1
+  return counts
+})
+const lateBy = computed(() => {
+  const counts = {}
+  for (const l of loans.value) if (l.overdue) counts[l.user_id] = (counts[l.user_id] || 0) + 1
+  return counts
+})
+const shown = computed(() => {
+  const q = query.value.trim().toLowerCase()
+  return members.value.filter((m) => !q || [m.full_name, m.email_id, String(m.id), String(m.pincode)].some((v) => v.toLowerCase().includes(q)))
 })
 </script>
 
 <template>
-    <div>
-        <h3 class="mb-4">Registered Library Members</h3>
-
-        <div v-if="message" class="alert mb-3" :class="isSuccess ? 'alert-success' : 'alert-danger'" role="alert">
-            {{ message }}
-        </div>
-
-        <div class="table-responsive">
-            <table class="table table-striped table-hover align-middle">
-                <thead class="table-dark">
-                    <tr>
-                        <th>Member ID</th>
-                        <th>Full Name</th>
-                        <th>Email ID</th>
-                        <th>Address</th>
-                        <th>Pincode</th>
-                    </tr>
-                </thead>
-                <tbody>
-                    <tr v-for="user in members" :key="user.id">
-                        <td>{{ user.id }}</td>
-                        <td><strong>{{ user.full_name }}</strong></td>
-                        <td><code>{{ user.email_id }}</code></td>
-                        <td>{{ user.address }}</td>
-                        <td>{{ user.pincode }}</td>
-                    </tr>
-                    <tr v-if="members.length === 0">
-                        <td colspan="5" class="text-center text-muted py-4">No members registered yet.</td>
-                    </tr>
-                </tbody>
-            </table>
-        </div>
+  <div>
+    <div class="page-head">
+      <div>
+        <p class="eyebrow">Card holders</p>
+        <h1 class="page-title">Members</h1>
+        <p class="page-lead">{{ members.length }} members with library cards.</p>
+      </div>
     </div>
+    <p v-if="error" class="notice notice-error" role="alert">{{ error }}</p>
+    <section class="panel">
+      <label class="sr-only" for="mq">Search members</label>
+      <input id="mq" v-model="query" class="input search" type="search" placeholder="Name, email, card number or pincode" />
+      <div v-if="!shown.length" class="empty"><strong>{{ members.length ? 'No members match' : 'No members yet' }}</strong></div>
+      <div v-else class="table-wrap">
+        <table class="table">
+          <thead><tr><th>Card</th><th>Name</th><th>Email</th><th>Address</th><th>Loans</th></tr></thead>
+          <tbody>
+            <tr v-for="m in shown" :key="m.id">
+              <td class="mono">#{{ m.id }}</td>
+              <td><strong>{{ m.full_name }}</strong></td>
+              <td>{{ m.email_id }}</td>
+              <td class="muted">{{ m.address }}, <span class="mono">{{ m.pincode }}</span></td>
+              <td>
+                <span v-if="lateBy[m.id]" class="tag tag-late">{{ lateBy[m.id] }} overdue</span>
+                <span v-else-if="outBy[m.id]" class="tag tag-out">{{ outBy[m.id] }} out</span>
+                <span v-else class="muted">—</span>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+  </div>
 </template>
+
+<style scoped>
+.search { max-width: 360px; margin-bottom: 12px; }
+</style>

@@ -1,149 +1,154 @@
 <script setup>
-import { ref, onMounted } from 'vue'
-import axios from 'axios'
+import { computed, onMounted, ref } from 'vue'
+import api, { errorMessage } from '@/api/client'
+import { money, niceDate } from '@/session'
 
-const borrowRecords = ref([])
-const message = ref('')
-const isSuccess = ref(false)
-const token = localStorage.getItem('token')
+const loans = ref([])
+const books = ref([])
+const members = ref([])
+const issue = ref({ user_id: '', book_id: '' })
+const filter = ref('out')
+const query = ref('')
+const error = ref('')
+const notice = ref('')
+const busy = ref(false)
+const busyId = ref(null)
 
-const newIssue = ref({
-    book_id: '',
-    user_id: ''
+async function load() {
+  try {
+    const [l, b, m] = await Promise.all([api.get('/borrows'), api.get('/books'), api.get('/admin/members')])
+    loans.value = l.data.all_records
+    books.value = b.data.all_books
+    members.value = m.data.all_users
+  } catch (err) {
+    error.value = errorMessage(err)
+  }
+}
+onMounted(load)
+
+async function issueBook() {
+  busy.value = true
+  error.value = ''
+  try {
+    await api.post('/admin/issue', { user_id: Number(issue.value.user_id), book_id: Number(issue.value.book_id) })
+    const b = books.value.find((x) => x.id === Number(issue.value.book_id))
+    const m = members.value.find((x) => x.id === Number(issue.value.user_id))
+    notice.value = `Issued ${b?.title} to ${m?.full_name}, due in 14 days.`
+    issue.value = { user_id: '', book_id: '' }
+    await load()
+  } catch (err) {
+    error.value = errorMessage(err)
+  } finally {
+    busy.value = false
+  }
+}
+
+async function checkIn(loan) {
+  busyId.value = loan.id
+  try {
+    const { data } = await api.put(`/admin/return/${loan.id}`, {})
+    notice.value = `Checked in ${loan.book_title}${data.fine_amount ? `; collect ${money(data.fine_amount)} fine` : ''}.`
+    await load()
+  } catch (err) {
+    error.value = errorMessage(err)
+  } finally {
+    busyId.value = null
+  }
+}
+
+const counts = computed(() => ({
+  out: loans.value.filter((l) => l.status === 'issued').length,
+  late: loans.value.filter((l) => l.overdue).length,
+}))
+const shown = computed(() => {
+  const q = query.value.trim().toLowerCase()
+  return loans.value.filter((l) =>
+    (filter.value === 'all' || (filter.value === 'out' ? l.status === 'issued' : filter.value === 'late' ? l.overdue : l.status === 'returned')) &&
+    (!q || [l.book_title, l.user_name, String(l.user_id)].some((v) => String(v || '').toLowerCase().includes(q))))
 })
-
-const fetchBorrows = async () => {
-    try {
-        const response = await axios.get('http://localhost:5000/borrows', {
-            headers: { Authorization: `Bearer ${token}` }
-        })
-        borrowRecords.value = response.data.all_records
-    } catch (err) {
-        message.value = err.response?.data?.message || 'Failed to fetch borrow records'
-        isSuccess.value = false
-    }
-}
-
-const issueBook = async () => {
-    try {
-        const response = await axios.post('http://localhost:5000/admin/issue', newIssue.value, {
-            headers: { Authorization: `Bearer ${token}` }
-        })
-        message.value = response.data.message || 'Book issued successfully'
-        isSuccess.value = true
-        // Reset form
-        newIssue.value = { book_id: '', user_id: '' }
-        fetchBorrows()
-    } catch (err) {
-        message.value = err.response?.data?.message || 'Failed to issue book'
-        isSuccess.value = false
-    }
-}
-
-const processReturn = async (recordId) => {
-    try {
-        const response = await axios.put(`http://localhost:5000/admin/return/${recordId}`, {}, {
-            headers: { Authorization: `Bearer ${token}` }
-        })
-        const fine = response.data.fine_amount || 0
-        message.value = `Book returned successfully. Fine amount: $${fine}`
-        isSuccess.value = true
-        fetchBorrows()
-    } catch (err) {
-        message.value = err.response?.data?.message || 'Failed to process return'
-        isSuccess.value = false
-    }
-}
-
-onMounted(() => {
-    fetchBorrows()
-})
+const lendable = computed(() => books.value.filter((b) => b.available_copies > 0))
 </script>
 
 <template>
-    <div>
-        <h3 class="mb-4">Issue & Return Desk</h3>
-
-        <div v-if="message" class="alert mb-3" :class="isSuccess ? 'alert-success' : 'alert-danger'" role="alert">
-            {{ message }}
-        </div>
-
-        <div class="row g-4">
-            <!-- Issue Book Column -->
-            <div class="col-md-4">
-                <div class="card bg-light border-0 shadow-sm">
-                    <div class="card-body">
-                        <h5 class="card-title mb-3">Issue Book</h5>
-                        <form @submit.prevent="issueBook">
-                            <div class="mb-3">
-                                <label for="book_id" class="form-label">Book ID</label>
-                                <input type="number" class="form-control" id="book_id" v-model.number="newIssue.book_id" required placeholder="Enter Book ID">
-                            </div>
-                            <div class="mb-3">
-                                <label for="user_id" class="form-label">Member (User) ID</label>
-                                <input type="number" class="form-control" id="user_id" v-model.number="newIssue.user_id" required placeholder="Enter User ID">
-                            </div>
-                            <button type="submit" class="btn btn-primary w-100">Issue Book</button>
-                        </form>
-                    </div>
-                </div>
-            </div>
-
-            <!-- Borrow Records Column -->
-            <div class="col-md-8">
-                <div class="card border-0 shadow-sm">
-                    <div class="card-body">
-                        <h5 class="card-title mb-3">Active & Historical Borrow Records</h5>
-                        <div class="table-responsive">
-                            <table class="table table-striped align-middle">
-                                <thead>
-                                    <tr>
-                                        <th>ID</th>
-                                        <th>User ID</th>
-                                        <th>Book Title</th>
-                                        <th>Issued</th>
-                                        <th>Due Date</th>
-                                        <th>Returned</th>
-                                        <th>Fine</th>
-                                        <th>Status</th>
-                                        <th>Action</th>
-                                    </tr>
-                                </thead>
-                                <tbody>
-                                    <tr v-for="record in borrowRecords" :key="record.id">
-                                        <td>{{ record.id }}</td>
-                                        <td>{{ record.user_id }}</td>
-                                        <td><strong>{{ record.book_title }}</strong></td>
-                                        <td><small>{{ record.issue_date }}</small></td>
-                                        <td><small>{{ record.due_date }}</small></td>
-                                        <td><small v-if="record.return_date">{{ record.return_date }}</small><span v-else class="text-muted">-</span></td>
-                                        <td>
-                                            <span v-if="record.fine_amount > 0" class="text-danger fw-bold">${{ record.fine_amount }}</span>
-                                            <span v-else class="text-muted">$0</span>
-                                        </td>
-                                        <td>
-                                            <span class="badge" :class="{
-                                                'bg-warning text-dark': record.status === 'issued',
-                                                'bg-success': record.status === 'returned',
-                                                'bg-danger': record.status === 'overdue'
-                                            }">{{ record.status }}</span>
-                                        </td>
-                                        <td>
-                                            <button v-if="record.status === 'issued' || record.status === 'overdue'" class="btn btn-sm btn-success" @click="processReturn(record.id)">
-                                                Return
-                                            </button>
-                                            <span v-else class="text-muted">-</span>
-                                        </td>
-                                    </tr>
-                                    <tr v-if="borrowRecords.length === 0">
-                                        <td colspan="9" class="text-center text-muted py-3">No borrow records found.</td>
-                                    </tr>
-                                </tbody>
-                            </table>
-                        </div>
-                    </div>
-                </div>
-            </div>
-        </div>
+  <div>
+    <div class="page-head">
+      <div>
+        <p class="eyebrow">Circulation</p>
+        <h1 class="page-title">The desk</h1>
+        <p class="page-lead">Issue books to members and check them back in.</p>
+      </div>
     </div>
+    <p v-if="error" class="notice notice-error" role="alert">{{ error }}</p>
+    <p v-if="notice" class="notice notice-ok" role="status">{{ notice }}</p>
+
+    <form class="panel issue" @submit.prevent="issueBook">
+      <h2 class="section-title">Issue a book</h2>
+      <div class="issue-row">
+        <label class="field">
+          <span class="field-label">Member</span>
+          <select v-model="issue.user_id" class="select" required>
+            <option value="" disabled>Choose a member</option>
+            <option v-for="m in members" :key="m.id" :value="m.id">{{ m.full_name }} · #{{ m.id }}</option>
+          </select>
+        </label>
+        <label class="field">
+          <span class="field-label">Book</span>
+          <select v-model="issue.book_id" class="select" required>
+            <option value="" disabled>Choose a book on the shelf</option>
+            <option v-for="b in lendable" :key="b.id" :value="b.id">{{ b.title }} — {{ b.author }} ({{ b.available_copies }} in)</option>
+          </select>
+        </label>
+        <button class="btn btn-primary" type="submit" :disabled="busy || !issue.user_id || !issue.book_id">{{ busy ? 'Issuing…' : 'Issue for 14 days' }}</button>
+      </div>
+    </form>
+
+    <section class="panel">
+      <div class="toolbar">
+        <div class="seg" role="group" aria-label="Show">
+          <button type="button" :class="{ on: filter === 'out' }" :aria-pressed="filter === 'out'" @click="filter = 'out'">Out ({{ counts.out }})</button>
+          <button type="button" :class="{ on: filter === 'late' }" :aria-pressed="filter === 'late'" @click="filter = 'late'">Overdue ({{ counts.late }})</button>
+          <button type="button" :class="{ on: filter === 'returned' }" :aria-pressed="filter === 'returned'" @click="filter = 'returned'">Returned</button>
+          <button type="button" :class="{ on: filter === 'all' }" :aria-pressed="filter === 'all'" @click="filter = 'all'">All</button>
+        </div>
+        <label class="sr-only" for="lq">Search loans</label>
+        <input id="lq" v-model="query" class="input search" type="search" placeholder="Book or member" />
+      </div>
+      <div v-if="!shown.length" class="empty"><strong>No loans here</strong></div>
+      <div v-else class="table-wrap">
+        <table class="table">
+          <thead><tr><th>Book</th><th>Member</th><th>Issued</th><th>Due</th><th>Status</th><th /></tr></thead>
+          <tbody>
+            <tr v-for="l in shown" :key="l.id">
+              <td><strong>{{ l.book_title }}</strong><br /><span class="muted">{{ l.book_author }}</span></td>
+              <td>{{ l.user_name }} <span class="muted mono">#{{ l.user_id }}</span></td>
+              <td class="mono">{{ niceDate(l.issue_date) }}</td>
+              <td class="mono">{{ niceDate(l.due_date) }}</td>
+              <td>
+                <span v-if="l.overdue" class="tag tag-late">Overdue · {{ money(l.fine_so_far) }}</span>
+                <span v-else-if="l.status === 'issued'" class="tag tag-out">Out</span>
+                <span v-else class="tag tag-in">Returned{{ l.fine_amount ? ` · ${money(l.fine_amount)}` : '' }}</span>
+              </td>
+              <td class="act">
+                <button v-if="l.status === 'issued'" class="btn btn-secondary btn-sm" type="button" :disabled="busyId === l.id" @click="checkIn(l)">
+                  {{ busyId === l.id ? 'Checking in…' : 'Check in' }}
+                </button>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+  </div>
 </template>
+
+<style scoped>
+.issue { margin-bottom: 16px; }
+.issue-row { display: grid; grid-template-columns: 1fr 1.4fr auto; gap: 12px; align-items: end; }
+.toolbar { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
+.search { max-width: 280px; }
+.seg { display: inline-flex; flex-wrap: wrap; border: 1px solid var(--line-strong); border-radius: 8px; padding: 3px; gap: 2px; }
+.seg button { border: 0; background: none; padding: 6px 12px; border-radius: 6px; cursor: pointer; font-weight: 700; font-size: 13px; color: var(--muted); }
+.seg button.on { background: var(--lamp); color: #fff; }
+.act { text-align: right; white-space: nowrap; }
+@media (max-width: 760px) { .issue-row { grid-template-columns: 1fr; } }
+</style>

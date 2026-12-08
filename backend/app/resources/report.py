@@ -4,6 +4,8 @@ from backend.utils.db import db
 from backend.models.models import Users,Book,BorrowRecord
 from backend.utils.jwt_utils import admin_required
 from sqlalchemy import text
+import csv
+import os
 
 class AdminReport(Resource):
     @jwt_required()
@@ -16,8 +18,11 @@ class AdminReport(Resource):
         genre_data=[dict(row._mapping) for row in genre_result]
 
         overdue_sql=text("""
-            SELECT br.*,b.title FROM BORROW_RECORD br
+            SELECT br.*,b.title,u.full_name AS user_name,
+                CAST(julianday(date('now'))-julianday(br.due_date) AS INTEGER) AS days_late
+            FROM BORROW_RECORD br
             JOIN BOOK b ON br.book_id=b.id
+            JOIN USERS u ON br.user_id=u.id
             WHERE br.status='issued' AND br.due_date<date('now')
         """)
         overdue_result=db.session.execute(overdue_sql)
@@ -50,24 +55,29 @@ class UserReport(Resource):
 
         return {'message':'here are the reports','total_borrowed':total_borrowed,'total_fine':total_fine,'active_borrows':active},200
 
+EXPORTS_DIR=os.path.abspath(os.path.join(os.path.dirname(__file__),'..','..','exports'))
+
+
+def write_export(user_id):
+    """Write the member's loan history to exports/user_<id>_export.csv."""
+    os.makedirs(EXPORTS_DIR,exist_ok=True)
+    path=os.path.join(EXPORTS_DIR,f"user_{user_id}_export.csv")
+    with open(path,'w',newline='',encoding='utf-8') as fh:
+        out=csv.writer(fh)
+        out.writerow(['title','author','isbn','issued','due','returned','fine','status'])
+        for r in BorrowRecord.query.filter_by(user_id=int(user_id)).order_by(BorrowRecord.id).all():
+            b=r.book
+            out.writerow([b.title if b else '',b.author if b else '',b.isbn if b else '',r.issue_date,r.due_date,r.return_date or '',r.fine_amount or 0,r.status])
+    return path
+
+
 class CSVExport(Resource):
     @jwt_required()
     def get(self):
-        import os
-        from flask import current_app
         user_id = get_jwt_identity()
-        file_name = f"user_{user_id}_export.csv"
-        
-        # Trigger celery task asynchronously
-        try:
-            from backend.celery_tasks import export_csv
-            task = export_csv.delay(user_id)
-            task_id = task.id
-        except Exception:
-            # Fallback if Celery is not running/configured
-            task_id = "dummy_task_id"
-            
-        return {'message': 'CSV export task started', 'task_id': task_id, 'file_name': file_name}, 202
+        # backend/celery_tasks.py has no task, so the old export never produced a file.
+        write_export(user_id)
+        return {'message': 'CSV export ready', 'file_name': f"user_{user_id}_export.csv"}, 202
 
 class CSVDownload(Resource):
     @jwt_required()
@@ -81,8 +91,7 @@ class CSVDownload(Resource):
             return {"message": "You are not authenticated for this file"}, 403
         
         # Target path for exported csv inside backend
-        exports_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..', 'exports'))
-        file_path = os.path.join(exports_dir, expected_file)
+        file_path = os.path.join(EXPORTS_DIR, expected_file)
 
         if os.path.exists(file_path):
             return send_file(file_path, as_attachment=True)
