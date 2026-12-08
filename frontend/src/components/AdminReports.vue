@@ -1,169 +1,108 @@
 <script setup>
-import { ref, onMounted } from 'vue'
-import axios from 'axios'
-import { Chart, BarController, BarElement, CategoryScale, LinearScale, PieController, ArcElement, Tooltip, Legend } from 'chart.js'
+import { nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
+import { BarController, BarElement, CategoryScale, Chart, LinearScale, Tooltip } from 'chart.js'
+import api, { errorMessage } from '@/api/client'
+import { money, niceDate, spine } from '@/session'
 
-Chart.register(BarController, BarElement, CategoryScale, LinearScale, PieController, ArcElement, Tooltip, Legend)
+Chart.register(BarController, BarElement, CategoryScale, LinearScale, Tooltip)
 
-const genreChartRef = ref(null)
-const popularChartRef = ref(null)
-const overdueList = ref([])
-const totalFine = ref(0)
-const message = ref('')
-const isSuccess = ref(false)
-const token = localStorage.getItem('token')
+const popularRef = ref(null)
+const genreRef = ref(null)
+const report = ref(null)
+const error = ref('')
+const charts = []
+const css = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim()
 
-const genreChartInstance = ref(null)
-const popularChartInstance = ref(null)
-
-const fetchReports = async () => {
-    try {
-        const response = await axios.get('http://localhost:5000/admin/reports', {
-            headers: { Authorization: `Bearer ${token}` }
-        })
-        const data = response.data
-        overdueList.value = data.overdue_list || []
-        totalFine.value = data.total_fine || 0
-
-        // Genre Chart data
-        const genres = data.genre_data || []
-        if (genres.length > 0) {
-            if (genreChartInstance.value) genreChartInstance.value.destroy()
-            genreChartInstance.value = new Chart(genreChartRef.value, {
-                type: 'pie',
-                data: {
-                    labels: genres.map(g => g.genre),
-                    datasets: [{
-                        label: 'Books by Genre',
-                        data: genres.map(g => g.count),
-                        backgroundColor: [
-                            'rgba(255, 99, 132, 0.7)',
-                            'rgba(54, 162, 235, 0.7)',
-                            'rgba(255, 206, 86, 0.7)',
-                            'rgba(75, 192, 192, 0.7)',
-                            'rgba(153, 102, 255, 0.7)',
-                            'rgba(255, 159, 64, 0.7)'
-                        ]
-                    }]
-                },
-                options: {
-                    responsive: true,
-                    maintainAspectRatio: false
-                }
-            })
-        }
-
-        // Popular Books Chart data
-        const popular = data.popular_books || []
-        if (popular.length > 0) {
-            if (popularChartInstance.value) popularChartInstance.value.destroy()
-            popularChartInstance.value = new Chart(popularChartRef.value, {
-                type: 'bar',
-                data: {
-                    labels: popular.map(b => b.title),
-                    datasets: [{
-                        label: 'Borrows Count',
-                        data: popular.map(b => b.borrow_count),
-                        backgroundColor: 'rgba(54, 162, 235, 0.7)',
-                        borderColor: 'rgb(54, 162, 235)',
-                        borderWidth: 1
-                    }]
-                },
-                options: {
-                    responsive: true,
-                    maintainAspectRatio: false,
-                    scales: {
-                        y: {
-                            beginAtZero: true,
-                            ticks: { precision: 0 }
-                        }
-                    }
-                }
-            })
-        }
-    } catch (err) {
-        message.value = err.response?.data?.message || 'Failed to fetch report data'
-        isSuccess.value = false
-    }
+function bar(canvas, labels, values, colors, horizontal) {
+  const ink = css('--muted')
+  const font = { family: css('--body'), size: 12 }
+  return new Chart(canvas, {
+    type: 'bar',
+    data: { labels, datasets: [{ data: values, backgroundColor: colors, borderRadius: 3, maxBarThickness: 26 }] },
+    options: {
+      indexAxis: horizontal ? 'y' : 'x', responsive: true, maintainAspectRatio: false,
+      animation: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? false : { duration: 300 },
+      plugins: { legend: { display: false } },
+      scales: {
+        [horizontal ? 'x' : 'y']: { beginAtZero: true, ticks: { precision: 0, color: ink, font }, grid: { color: css('--line') } },
+        [horizontal ? 'y' : 'x']: { ticks: { color: ink, font }, grid: { display: false } },
+      },
+    },
+  })
 }
 
-onMounted(() => {
-    fetchReports()
+onMounted(async () => {
+  try {
+    const { data } = await api.get('/admin/reports')
+    report.value = data
+    await nextTick()
+    if (data.popular_books.length) {
+      charts.push(bar(popularRef.value, data.popular_books.map((b) => b.title), data.popular_books.map((b) => b.borrow_count), css('--lamp'), true))
+    }
+    if (data.genre_data.length) {
+      charts.push(bar(genreRef.value, data.genre_data.map((g) => g.genre), data.genre_data.map((g) => g.count),
+        data.genre_data.map((g) => spine({ genre: g.genre }).color), false))
+    }
+  } catch (err) {
+    error.value = errorMessage(err)
+  }
 })
+onBeforeUnmount(() => charts.forEach((c) => c.destroy()))
 </script>
 
 <template>
-    <div>
-        <h3 class="mb-4">Library Analytics & Reports</h3>
-
-        <div v-if="message" class="alert mb-3" :class="isSuccess ? 'alert-success' : 'alert-danger'" role="alert">
-            {{ message }}
-        </div>
-
-        <!-- Fines Info -->
-        <div class="row mb-4">
-            <div class="col-md-4">
-                <div class="card bg-success text-white shadow-sm border-0">
-                    <div class="card-body py-4">
-                        <h6 class="card-subtitle mb-2 text-uppercase text-white-50">Total Fine Collected</h6>
-                        <h2 class="card-title mb-0">${{ totalFine }}</h2>
-                    </div>
-                </div>
-            </div>
-            <div class="col-md-8">
-                <div class="card shadow-sm border-0 border-start border-danger border-4">
-                    <div class="card-body">
-                        <h5 class="card-title text-danger">Overdue Books (Outstanding Alerts)</h5>
-                        <div class="table-responsive" style="max-height: 200px; overflow-y: auto;">
-                            <table class="table table-sm table-striped">
-                                <thead>
-                                    <tr>
-                                        <th>User ID</th>
-                                        <th>Book Title</th>
-                                        <th>Due Date</th>
-                                        <th>Fine Accrued</th>
-                                    </tr>
-                                </thead>
-                                <tbody>
-                                    <tr v-for="rec in overdueList" :key="rec.id">
-                                        <td>{{ rec.user_id }}</td>
-                                        <td>{{ rec.title }}</td>
-                                        <td><code class="text-danger">{{ rec.due_date }}</code></td>
-                                        <td>${{ rec.fine_amount || 0 }}</td>
-                                    </tr>
-                                    <tr v-if="overdueList.length === 0">
-                                        <td colspan="4" class="text-muted text-center py-2">No overdue books at present.</td>
-                                    </tr>
-                                </tbody>
-                            </table>
-                        </div>
-                    </div>
-                </div>
-            </div>
-        </div>
-
-        <!-- Charts Row -->
-        <div class="row">
-            <div class="col-md-6 mb-4">
-                <div class="card shadow-sm border-0">
-                    <div class="card-body">
-                        <h5 class="card-title mb-3">Popular Books</h5>
-                        <div style="height: 300px;">
-                            <canvas ref="popularChartRef"></canvas>
-                        </div>
-                    </div>
-                </div>
-            </div>
-            <div class="col-md-6 mb-4">
-                <div class="card shadow-sm border-0">
-                    <div class="card-body">
-                        <h5 class="card-title mb-3">Genre Distribution</h5>
-                        <div style="height: 300px;">
-                            <canvas ref="genreChartRef"></canvas>
-                        </div>
-                    </div>
-                </div>
-            </div>
-        </div>
+  <div>
+    <div class="page-head">
+      <div>
+        <p class="eyebrow">Reports</p>
+        <h1 class="page-title">How the library is used</h1>
+      </div>
     </div>
+    <p v-if="error" class="notice notice-error" role="alert">{{ error }}</p>
+    <template v-if="report">
+      <dl class="tally">
+        <div><dt>Overdue now</dt><dd :style="{ color: report.overdue_list.length ? 'var(--late)' : 'inherit' }">{{ report.overdue_list.length }}</dd></div>
+        <div><dt>Fines collected</dt><dd>{{ money(report.total_fine) }}</dd></div>
+        <div><dt>Genres</dt><dd>{{ report.genre_data.length }}</dd></div>
+      </dl>
+
+      <section class="panel">
+        <h2 class="section-title">Overdue</h2>
+        <div v-if="!report.overdue_list.length" class="empty"><strong>Nothing overdue</strong>Every loan is within its 14 days.</div>
+        <div v-else class="table-wrap">
+          <table class="table">
+            <thead><tr><th>Book</th><th>Member</th><th>Was due</th><th>Late by</th><th>Fine so far</th></tr></thead>
+            <tbody>
+              <tr v-for="o in report.overdue_list" :key="o.id">
+                <td><strong>{{ o.title }}</strong></td>
+                <td>{{ o.user_name }} <span class="muted mono">#{{ o.user_id }}</span></td>
+                <td class="mono">{{ niceDate(o.due_date) }}</td>
+                <td>{{ o.days_late }} {{ o.days_late === 1 ? 'day' : 'days' }}</td>
+                <td><span class="tag tag-late">{{ money(o.days_late) }}</span></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <div class="charts">
+        <section class="panel">
+          <h2 class="section-title">Most borrowed</h2>
+          <div v-if="!report.popular_books.length" class="empty"><strong>No loans yet</strong></div>
+          <div v-else class="chart"><canvas ref="popularRef" role="img" aria-label="Most borrowed books" /></div>
+        </section>
+        <section class="panel">
+          <h2 class="section-title">Titles by genre</h2>
+          <div v-if="!report.genre_data.length" class="empty"><strong>No books yet</strong></div>
+          <div v-else class="chart"><canvas ref="genreRef" role="img" aria-label="Number of titles per genre" /></div>
+        </section>
+      </div>
+    </template>
+  </div>
 </template>
+
+<style scoped>
+.charts { display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 380px), 1fr)); margin-top: 16px; }
+.charts .panel + .panel { margin-top: 0; }
+.chart { position: relative; height: 280px; }
+</style>

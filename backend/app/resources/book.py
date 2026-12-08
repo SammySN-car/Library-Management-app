@@ -6,21 +6,30 @@ from backend.models.models import Book,BorrowRecord
 from backend.utils.jwt_utils import admin_required
 from sqlalchemy import text
 
+
+def _book_fields(data):
+    """Clean book fields, or (None, error response)."""
+    f={k:(data.get(k).strip() if isinstance(data.get(k),str) else data.get(k)) for k in ('title','author','isbn','genre','total_copies','price')}
+    if not all([f['title'],f['author'],f['isbn'],f['genre'],f['total_copies']]):
+        return None,({'message':'require all details'},400)
+    try:
+        f['total_copies']=int(f['total_copies'])
+        f['price']=int(f['price'] or 0)
+    except (TypeError,ValueError):
+        return None,({'message':'Copies and price must be whole numbers'},400)
+    if f['total_copies']<1 or f['price']<0:
+        return None,({'message':'Copies must be at least 1 and price cannot be negative'},400)
+    return f,None
+
 class AddBook(Resource):
     @jwt_required()
     @admin_required
     def post(self):
-        data=request.get_json()
-        title=data.get('title')
-        author=data.get('author')
-        isbn=data.get('isbn')
-        genre=data.get('genre')
-        total_copies=data.get('total_copies')
-        price=data.get('price')
+        f,error=_book_fields(request.get_json() or {})
+        if error:
+            return error
+        title,author,isbn,genre,total_copies,price=(f[k] for k in ('title','author','isbn','genre','total_copies','price'))
 
-        if not all([title,author,isbn,genre,total_copies]):
-            return {'message':'require all details'},400
-        
         existing=Book.query.filter_by(isbn=isbn).first()
         if existing:
             return {'message':'Book with this ISBN already exists'},409
@@ -43,16 +52,10 @@ class EditBook(Resource):
     @jwt_required()
     @admin_required
     def put(self,book_id):
-        data=request.get_json()
-        title=data.get('title')
-        author=data.get('author')
-        isbn=data.get('isbn')
-        genre=data.get('genre')
-        total_copies=data.get('total_copies')
-        price=data.get('price')
-
-        if not all([title,author,isbn,genre,total_copies]):
-            return {'message':'require all details'},400
+        f,error=_book_fields(request.get_json() or {})
+        if error:
+            return error
+        title,author,isbn,genre,total_copies,price=(f[k] for k in ('title','author','isbn','genre','total_copies','price'))
 
         book=Book.query.get(book_id)
         if not book:
@@ -63,6 +66,9 @@ class EditBook(Resource):
 
         if total_copies<issued:
             return {'message':'Cannot reduce below currently issued count'},409
+        clash=Book.query.filter(Book.isbn==isbn,Book.id!=book_id).first()
+        if clash:
+            return {'message':'Another book already has this ISBN'},409
 
         book.title=title
         book.author=author
@@ -105,6 +111,7 @@ class ViewBooks(Resource):
             SELECT b.*,
                 (SELECT COUNT(*) FROM BORROW_RECORD br WHERE br.book_id = b.id AND br.status = 'issued') AS currently_issued
             FROM BOOK b
+            ORDER BY b.title
         """)
         result=db.session.execute(sql)
         books=[dict(row._mapping) for row in result]

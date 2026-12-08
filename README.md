@@ -30,7 +30,7 @@ A premium full-stack web application designed for digital library cataloging and
 
 ## Tech Stack
 *   **Backend**: Flask, Flask-SQLAlchemy, Flask-RESTful, Flask-JWT-Extended
-*   **Frontend**: Vue 3 (Composition API), Axios, Bootstrap 5 (CDN), Chart.js
+*   **Frontend**: Vue 3 (Composition API), Axios, no CSS framework, Chart.js
 *   **Database**: SQLite
 
 ---
@@ -89,3 +89,18 @@ A premium full-stack web application designed for digital library cataloging and
 *   `GET /admin/summary` - Admin analytics data.
 *   `GET /user/export_csv` - Trigger Celery job for exporting CSV.
 *   `GET /user/export_csv/<file_name>` - Download completed CSV export.
+
+---
+
+## Tests
+
+```bash
+pip install pytest
+python -m pytest backend/tests
+```
+
+The tests use a throwaway SQLite file (`LIBRARY_DB_PATH`). They cover who may return a loan, one active copy per member, issuing only to members, ISBN conflicts on edit, input validation and the CSV export.
+
+## Interface
+
+A reading room: banker's-lamp green for actions, brass for anything due and red only for overdue loans. The catalogue is a shelf of book spines (colour by genre, size from the ISBN); loans are date-due slips with stamped dates. Type is Young Serif for headings, Karla for text and IBM Plex Mono for ISBNs and dates. Set `VITE_API_URL` if the API is not on `http://localhost:5000`, and `JWT_SECRET_KEY` for anything beyond local use.
