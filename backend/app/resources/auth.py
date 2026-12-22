@@ -5,21 +5,37 @@ from werkzeug.security import generate_password_hash,check_password_hash
 import datetime
 from flask_jwt_extended import create_access_token
 from backend.models.models import Users
+from sqlalchemy import func
+from sqlalchemy.exc import IntegrityError
+
+
+def clean_email(value):
+    return value.strip() if isinstance(value,str) else ''
+
+
+def find_user(email):
+    """The account for an email, matched case-insensitively. An exact match wins, so a database
+    that already holds case-variant duplicates from before this rule still logs each one in."""
+    return (Users.query.filter_by(email_id=email).first()
+            or Users.query.filter(func.lower(Users.email_id)==email.lower()).order_by(Users.id).first())
 
 class Register(Resource):
     """Register a member account; the password is stored hashed."""
     def post(self):
         data=json_body()
-        full_name=data.get('full_name')
-        email_id=data.get('email_id')
+        full_name,address=(str(data.get(k) or '').strip() for k in ('full_name','address'))
+        email_id=clean_email(data.get('email_id')).lower()
         password=data.get('password')
-        address=data.get('address')
         pincode=data.get('pincode')
 
         if not all([full_name,email_id,password,address,pincode]):
             return {'message':'Require all details'},400
-        
-        userd=Users.query.filter_by(email_id=email_id).first()
+        try:
+            pincode=int(pincode)
+        except (TypeError,ValueError):
+            return {'message':'Pincode must be a number'},400
+
+        userd=find_user(email_id)
         if userd:
             return {"message":'User already exist'},409
         
@@ -28,20 +44,24 @@ class Register(Resource):
             full_name=full_name,email_id=email_id,password=hashed_password,address=address,pincode=pincode
         )
         db.session.add(uses)
-        db.session.commit()
+        try:
+            db.session.commit()
+        except IntegrityError:  # a concurrent registration with the same email won the race
+            db.session.rollback()
+            return {"message":'User already exist'},409
 
         return {'message':'registered successfully'},201
     
 class Login(Resource):
     def post(self):
         data=json_body()
-        email_id=data.get('email_id')
+        email_id=clean_email(data.get('email_id'))
         password=data.get('password')
 
         if not all([email_id,password]):
             return {'message':'require all details'},400
         
-        user=Users.query.filter_by(email_id=email_id).first()
+        user=find_user(email_id)
         if not user:
             return {"message":'wrong details'},401
         
