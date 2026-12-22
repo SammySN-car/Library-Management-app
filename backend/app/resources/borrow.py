@@ -11,9 +11,15 @@ LOAN_DAYS=int(os.getenv('LIBRARY_LOAN_DAYS',14))
 FINE_PER_DAY=int(os.getenv('LIBRARY_FINE_PER_DAY',1))
 
 
+def today():
+    """The library's calendar date (server local time). Every due-date comparison goes through
+    here; SQLite's date('now') is UTC and disagrees with it for part of each day."""
+    return datetime.date.today()
+
+
 def days_overdue(due_date,on=None):
     """Whole days past due_date (ISO string) as of `on` (default today); 0 if not late."""
-    return max(((on or datetime.date.today())-datetime.date.fromisoformat(due_date)).days,0)
+    return max(((on or today())-datetime.date.fromisoformat(due_date)).days,0)
 
 
 def fine_for(due_date,on=None):
@@ -93,7 +99,7 @@ class ReturnBook(Resource):
         # the same loan would otherwise both pass the check above and add two copies back.
         closed=(BorrowRecord.query.filter(BorrowRecord.id==record.id,BorrowRecord.status!='returned')
                 .update({BorrowRecord.status:'returned',BorrowRecord.fine_amount:fine,
-                         BorrowRecord.return_date:datetime.date.today().isoformat()},
+                         BorrowRecord.return_date:today().isoformat()},
                         synchronize_session=False))
         if not closed:
             db.session.rollback()
@@ -158,8 +164,7 @@ class OverdueLoans(Resource):
     @jwt_required()
     @admin_required
     def get(self):
-        today=datetime.date.today().isoformat()
-        records=(BorrowRecord.query.filter(BorrowRecord.status=='issued',BorrowRecord.due_date<today)
+        records=(BorrowRecord.query.filter(BorrowRecord.status=='issued',BorrowRecord.due_date<today().isoformat())
                  .order_by(BorrowRecord.due_date,BorrowRecord.id).all())
         overdue=[]
         for r in records:

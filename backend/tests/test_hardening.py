@@ -1,5 +1,7 @@
 """Regression tests for failure modes found in review: bad request bodies, stale tokens, races,
 N+1 queries, report dates and catalogue ordering."""
+import datetime
+
 import pytest
 from sqlalchemy.orm.attributes import set_committed_value
 
@@ -96,3 +98,17 @@ def test_a_loan_returned_twice_concurrently_restocks_once(client, admin, monkeyp
     monkeypatch.undo()
     with app.app_context():
         assert db.session.get(Book, book_id).available_copies == 1
+
+
+def test_admin_report_and_overdue_list_use_the_same_calendar_date(client, admin, monkeypatch):
+    from backend.app.resources import borrow
+    book_id = add_book(client, admin)
+    reader = member(client, 'a@example.com')
+    client.post('/borrow', headers=reader, json={'book_id': book_id})
+    # Pretend it is the local morning after the due date while UTC is still on the due date.
+    due = datetime.date.fromisoformat(client.get('/borrows', headers=admin).get_json()['all_records'][0]['due_date'])
+    monkeypatch.setattr(borrow, 'today', lambda: due + datetime.timedelta(days=1))
+    overdue = client.get('/admin/overdue', headers=admin).get_json()['overdue']
+    report = client.get('/admin/reports', headers=admin).get_json()['overdue_list']
+    assert [o['id'] for o in overdue] == [r['id'] for r in report] != []
+    assert report[0]['days_late'] == overdue[0]['days_late'] == 1

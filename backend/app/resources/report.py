@@ -3,6 +3,7 @@ from flask_restful import Resource
 from flask_jwt_extended import jwt_required,get_jwt_identity
 from backend.utils.db import db
 from backend.models.models import BorrowRecord
+from backend.app.resources import borrow
 from backend.app.resources.borrow import days_overdue,FINE_PER_DAY
 from backend.utils.jwt_utils import admin_required
 from sqlalchemy import text
@@ -19,16 +20,18 @@ class AdminReport(Resource):
         genre_result=db.session.execute(genre_sql)
         genre_data=[dict(row._mapping) for row in genre_result]
 
+        # Compare against the server's local date, as /admin/overdue does, not SQLite's UTC date('now').
         overdue_sql=text("""
-            SELECT br.*,b.title,u.full_name AS user_name,
-                CAST(julianday(date('now'))-julianday(br.due_date) AS INTEGER) AS days_late
+            SELECT br.*,b.title,u.full_name AS user_name
             FROM BORROW_RECORD br
             JOIN BOOK b ON br.book_id=b.id
             JOIN USERS u ON br.user_id=u.id
-            WHERE br.status='issued' AND br.due_date<date('now')
+            WHERE br.status='issued' AND br.due_date<:today
+            ORDER BY br.due_date,br.id
         """)
-        overdue_result=db.session.execute(overdue_sql)
-        overdue_list=[dict(row._mapping) for row in overdue_result]
+        overdue_list=[dict(row._mapping) for row in db.session.execute(overdue_sql,{"today":borrow.today().isoformat()})]
+        for row in overdue_list:
+            row['days_late']=days_overdue(row['due_date'])
 
         fine_sql=text("""
             SELECT SUM(fine_amount) as total_fine FROM BORROW_RECORD WHERE status='returned'
