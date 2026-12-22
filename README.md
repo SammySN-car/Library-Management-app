@@ -1,5 +1,7 @@
 # Library Management System
 
+[![CI](https://github.com/SammySN-car/Library-Management-app/actions/workflows/ci.yml/badge.svg)](https://github.com/SammySN-car/Library-Management-app/actions/workflows/ci.yml)
+
 A premium full-stack web application designed for digital library cataloging and book issuing. Built using a light academic ivory and gold theme, this system provides role-based access for librarians (admins) and members (users) to perform cataloging, search, track issuance status, and export reports.
 
 ---
@@ -7,8 +9,8 @@ A premium full-stack web application designed for digital library cataloging and
 ## Features
 
 ### 1. User Roles & Authentication
-*   **Librarian (Admin)**: Pre-seeded in the database (`admin` / password: `admin`). Manages the catalog, issues/returns books, and tracks active readers.
-*   **Member (User)**: Register via signup. Allows search and discovery of books, viewing currently issued items, and downloading personal reading history.
+*   **Librarian (Admin)**: Pre-seeded in the database (email `ADMIN@gmail.com`, password `admin` or `ADMIN_PASSWORD`). Manages the catalog, issues/returns books, and tracks active readers.
+*   **Member (User)**: Register via signup (emails are matched case-insensitively). Allows search and discovery of books, viewing currently issued items, and downloading personal reading history.
 *   **JWT Security**: Secure endpoints using Flask-JWT-Extended token headers.
 
 ### 2. Catalog Management (Admin)
@@ -22,9 +24,9 @@ A premium full-stack web application designed for digital library cataloging and
 *   **Book Search**: Dynamically search library items by title, author, or genre.
 *   **Reading Log**: Review currently borrowed books, return dates, and history.
 
-### 5. Async Backend Jobs & Analytics
+### 5. Analytics & Exports
 *   **Reports**: Clean Chart.js visualization of popular genres, active members, and overall book count stats.
-*   **CSV Exports**: User-triggered background job that processes reading history to CSV and lets users download it.
+*   **CSV Exports**: Members export their reading history to CSV and download it (generated on request, no worker needed).
 
 ---
 
@@ -38,15 +40,11 @@ A premium full-stack web application designed for digital library cataloging and
 ## Installation & Setup
 
 ### 1. Backend Setup
-1.  Navigate to the backend directory:
+1.  From the repository root, install Python dependencies:
     ```bash
-    cd backend
+    pip install -r backend/requirements.txt
     ```
-2.  Install Python dependencies:
-    ```bash
-    pip install -r requirements.txt
-    ```
-3.  Start the Flask server:
+2.  Start the Flask server (also from the repository root, since `backend` is imported as a package):
     ```bash
     python -m backend.run
     ```
@@ -75,20 +73,17 @@ A premium full-stack web application designed for digital library cataloging and
 *   `POST /register` - Registers a new user.
 *   `POST /login` - Log in and receive a JWT access token, user role, and ID.
 
-### Admin Catalog & Issue Controls
-*   `GET /admin/home` - Retrieve all books and inventory count.
-*   `POST /admin/add_lot` - Create a new book item.
-*   `PUT /admin/edit_lot/<id>` - Modify book details.
-*   `DELETE /admin/delete_lot/<id>` - Remove book from catalog.
-*   `POST /user/book/<id>` - Issue book to a member.
-*   `PUT /user/release/<id>` - Return book / close issue log.
-
-### User Dashboard & Reports
-*   `GET /books` - Search and list available books.
-*   `GET /user/home` - Retrieve user's active/past issued books.
-*   `GET /admin/summary` - Admin analytics data.
-*   `GET /user/export_csv` - Trigger Celery job for exporting CSV.
-*   `GET /user/export_csv/<file_name>` - Download completed CSV export.
+### Catalogue, desk and reports
+*   `POST /admin/book` - Add a book. `GET`/`PUT`/`DELETE /admin/book/<id>` - Read, edit or remove one (not while copies are out).
+*   `POST /admin/issue` `{"book_id", "user_id"}` - Issue a book to a member.
+*   `PUT /admin/return/<record_id>` - Return a loan (the librarian or the borrower); responds with any fine.
+*   `POST /borrow` `{"book_id"}` - A member borrows a book.
+*   `GET /borrows` - Loans with `overdue` and `fine_so_far`: your own, or every loan for the librarian.
+*   `GET /admin/members` - Members.
+*   `GET /admin/reports` - Genre counts, overdue loans, fines collected and the ten most borrowed books.
+*   `GET /user/reports` - The member's totals.
+*   `GET /user/export_csv` - Write the member's loan history to CSV; responds with `file_name`.
+*   `GET /user/export_csv/<file_name>` - Download that CSV (your own file only).
 
 ### Catalogue search, holds, fines and members
 *   `GET /books?q=&genre=&available=1&sort=title|author|genre|available&page=&per_page=` - All parameters optional. `q` matches title, author, ISBN or genre; without `page` every match is returned. The response adds `total`, and `page`/`per_page`/`pages` when paged (`per_page` max 100).
@@ -108,11 +103,12 @@ Environment variables (see `backend/.env.example`): `JWT_SECRET_KEY`, `ADMIN_PAS
 ## Tests
 
 ```bash
-pip install pytest
-python -m pytest backend/tests
+pip install -r backend/requirements-dev.txt
+python -m pytest      # from the repository root
+ruff check .
 ```
 
-The tests use a throwaway SQLite file (`LIBRARY_DB_PATH`). They cover who may return a loan, one active copy per member, issuing only to members, ISBN conflicts on edit, input validation, the CSV export, blocking, catalogue search and paging, overdue fines, the hold queue, the health check and the schema upgrade.
+The tests use a throwaway SQLite file (`LIBRARY_DB_PATH`). They cover who may return a loan, one active copy per member, issuing only to members, ISBN conflicts on edit, input validation, the CSV export, blocking, catalogue search and paging, overdue fines, the hold queue, the health check, the schema upgrade, and regressions for malformed bodies, stale tokens, double lending or returning under concurrency, report dates, catalogue ordering and query counts. CI (`.github/workflows/ci.yml`) runs ruff and the tests on Python 3.13 and builds the frontend on every push and pull request.
 
 ## Interface
 
