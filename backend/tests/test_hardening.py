@@ -153,3 +153,15 @@ def backdate_due(record_id):
         r = db.session.get(BorrowRecord, record_id)
         r.due_date = '2000-01-01'
         db.session.commit()
+
+
+def test_catalogue_sort_ignores_case_and_pages_do_not_overlap(client, admin):
+    for i, title in enumerate(['zebra', 'Apple', 'banana', 'Same', 'Same', 'Same', 'Same']):
+        add_book(client, admin, isbn=f'sort-{i}', title=title)
+    titles = [b['title'] for b in client.get('/books', headers=admin).get_json()['all_books']]
+    assert titles[:3] == ['Apple', 'banana', 'Same']
+    ids = []
+    for page in (1, 2, 3, 4):
+        res = client.get('/books', headers=admin, query_string={'page': page, 'per_page': 2}).get_json()
+        ids += [b['id'] for b in res['all_books']]
+    assert len(ids) == len(set(ids)) == 7

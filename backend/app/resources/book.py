@@ -105,7 +105,10 @@ class DeleteBook(Resource):
         db.session.commit()
         return {'message':'book deleted successfully'},200
 
-SORTS={'title':'b.title','author':'b.author, b.title','genre':'b.genre, b.title','available':'b.available_copies DESC, b.title'}
+# Case-insensitive, and every order ends on the id so equal keys cannot swap between pages.
+_TITLE='b.title COLLATE NOCASE, b.id'
+SORTS={'title':_TITLE,'author':f'b.author COLLATE NOCASE, {_TITLE}','genre':f'b.genre COLLATE NOCASE, {_TITLE}',
+       'available':f'b.available_copies DESC, {_TITLE}'}
 MAX_PER_PAGE=100
 
 
