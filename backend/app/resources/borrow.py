@@ -3,7 +3,7 @@ from backend.utils.http import json_body
 from flask_jwt_extended import jwt_required,get_jwt_identity
 from backend.utils.db import db
 from backend.models.models import Book,BorrowRecord,Hold,Users
-from backend.utils.jwt_utils import admin_required,user_required
+from backend.utils.jwt_utils import GONE,admin_required,current_user,user_required
 import datetime
 import os
 
@@ -73,7 +73,7 @@ class ReturnBook(Resource):
     @jwt_required()
     def put(self,record_id):
         record=db.session.get(BorrowRecord,record_id)
-        caller=db.session.get(Users,int(get_jwt_identity()))
+        caller=current_user()
         # Only the desk (admin) or the borrower may return a loan.
         if not record or not caller or (caller.role!='admin' and caller.id!=record.user_id):
             return {'message':'record not found'},404
@@ -94,13 +94,14 @@ class ReturnBook(Resource):
 class ViewBorrows(Resource):
     @jwt_required()
     def get(self):
-        user_id=get_jwt_identity()
-        user=db.session.get(Users,int(user_id))
+        user=current_user()
+        if user is None:
+            return GONE
 
         if user.role=='admin':
             records=BorrowRecord.query.order_by(BorrowRecord.id.desc()).all()
         else:
-            records=BorrowRecord.query.filter_by(user_id=int(user_id)).order_by(BorrowRecord.id.desc()).all()
+            records=BorrowRecord.query.filter_by(user_id=user.id).order_by(BorrowRecord.id.desc()).all()
         all_records=[]
         for r in records:
             book=r.book

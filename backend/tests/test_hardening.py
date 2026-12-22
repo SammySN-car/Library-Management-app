@@ -48,3 +48,13 @@ def test_pincode_must_be_a_number(client):
     res = client.post('/register', json={'full_name': 'R', 'email_id': 'r@example.com', 'password': 'x',
                                          'address': 'a', 'pincode': 'abc'})
     assert res.status_code == 400
+
+
+def test_token_for_a_deleted_account_is_a_401_not_a_500(client):
+    reader = member(client, 'gone@example.com')
+    with app.app_context():
+        Users.query.filter_by(email_id='gone@example.com').delete()
+        db.session.commit()
+    for method, path in [('get', '/borrows'), ('get', '/holds'), ('delete', '/holds/1'), ('put', '/admin/return/1')]:
+        res = getattr(client, method)(path, headers=reader)
+        assert res.status_code in (401, 404), (path, res.status_code)

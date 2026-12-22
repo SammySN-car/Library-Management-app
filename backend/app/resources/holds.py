@@ -2,8 +2,8 @@ from flask_restful import Resource
 from backend.utils.http import json_body
 from flask_jwt_extended import jwt_required,get_jwt_identity
 from backend.utils.db import db
-from backend.models.models import Book,BorrowRecord,Hold,Users
-from backend.utils.jwt_utils import user_required
+from backend.models.models import Book,BorrowRecord,Hold
+from backend.utils.jwt_utils import GONE,current_user,user_required
 import datetime
 
 
@@ -21,7 +21,9 @@ class Holds(Resource):
     @jwt_required()
     def get(self):
         """Waiting holds: the caller's own, or every member's for the desk."""
-        caller=db.session.get(Users,int(get_jwt_identity()))
+        caller=current_user()
+        if caller is None:
+            return GONE
         query=Hold.query.filter_by(status='waiting')
         if caller.role!='admin':
             query=query.filter_by(user_id=caller.id)
@@ -54,7 +56,9 @@ class CancelHold(Resource):
     @jwt_required()
     def delete(self,hold_id):
         hold=db.session.get(Hold,hold_id)
-        caller=db.session.get(Users,int(get_jwt_identity()))
+        caller=current_user()
+        if caller is None:
+            return GONE
         if not hold or (caller.role!='admin' and caller.id!=hold.user_id):
             return {'message':'hold not found'},404
         if hold.status!='waiting':
