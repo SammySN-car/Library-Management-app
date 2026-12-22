@@ -4,6 +4,7 @@ from flask_jwt_extended import jwt_required,get_jwt_identity
 from backend.utils.db import db
 from backend.models.models import Book,BorrowRecord,Hold
 from backend.utils.jwt_utils import GONE,current_user,user_required
+from sqlalchemy.orm import joinedload
 import datetime
 
 
@@ -12,9 +13,20 @@ def _position(hold):
     return Hold.query.filter(Hold.book_id==hold.book_id,Hold.status=='waiting',Hold.id<=hold.id).count()
 
 
-def _hold_json(h):
+def _hold_json(h,position):
     return {'id':h.id,'book_id':h.book_id,'book_title':h.book.title,'user_id':h.user_id,
-            'user_name':h.user.full_name,'placed_at':h.placed_at,'status':h.status,'position':_position(h)}
+            'user_name':h.user.full_name,'placed_at':h.placed_at,'status':h.status,'position':position}
+
+
+def _queue_positions(book_ids):
+    """{hold id: 1-based queue position} for every waiting hold on these books, in one query."""
+    positions,seen={},{}
+    rows=(db.session.query(Hold.id,Hold.book_id)
+          .filter(Hold.book_id.in_(book_ids),Hold.status=='waiting').order_by(Hold.id))
+    for hold_id,book_id in rows:
+        seen[book_id]=seen.get(book_id,0)+1
+        positions[hold_id]=seen[book_id]
+    return positions
 
 
 class Holds(Resource):
@@ -27,7 +39,9 @@ class Holds(Resource):
         query=Hold.query.filter_by(status='waiting')
         if caller.role!='admin':
             query=query.filter_by(user_id=caller.id)
-        return {'message':'here are the details','holds':[_hold_json(h) for h in query.order_by(Hold.id).all()]},200
+        holds=query.options(joinedload(Hold.book),joinedload(Hold.user)).order_by(Hold.id).all()
+        positions=_queue_positions({h.book_id for h in holds})
+        return {'message':'here are the details','holds':[_hold_json(h,positions[h.id]) for h in holds]},200
 
     @jwt_required()
     @user_required

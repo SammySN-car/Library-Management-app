@@ -3,6 +3,7 @@ N+1 queries, report dates and catalogue ordering."""
 import datetime
 
 import pytest
+from sqlalchemy import event
 from sqlalchemy.orm.attributes import set_committed_value
 
 from backend.tests.test_api import add_book, login, member
@@ -112,3 +113,43 @@ def test_admin_report_and_overdue_list_use_the_same_calendar_date(client, admin,
     report = client.get('/admin/reports', headers=admin).get_json()['overdue_list']
     assert [o['id'] for o in overdue] == [r['id'] for r in report] != []
     assert report[0]['days_late'] == overdue[0]['days_late'] == 1
+
+
+def count_selects(client, headers, path):
+    statements = []
+
+    def record(conn, cursor, statement, *args):
+        if statement.lstrip().upper().startswith('SELECT'):
+            statements.append(statement)
+    with app.app_context():
+        engine = db.engine
+    event.listen(engine, 'before_cursor_execute', record)
+    try:
+        assert client.get(path, headers=headers).status_code == 200
+    finally:
+        event.remove(engine, 'before_cursor_execute', record)
+    return len(statements)
+
+
+def test_loan_and_hold_lists_use_a_fixed_number_of_queries(client, admin):
+    def grow(n):
+        for i in range(n):
+            book = add_book(client, admin, isbn=f'isbn-{n}-{i}', title=f'T{n}{i}', total_copies=1)
+            reader = member(client, f'r{n}-{i}@example.com')
+            waiter = member(client, f'w{n}-{i}@example.com')
+            record = client.post('/borrow', headers=reader, json={'book_id': book}).get_json()['record_id']
+            client.post('/holds', headers=waiter, json={'book_id': book})
+            backdate_due(record)
+
+    grow(1)
+    small = {p: count_selects(client, admin, p) for p in ('/borrows', '/holds', '/admin/overdue')}
+    grow(4)
+    large = {p: count_selects(client, admin, p) for p in ('/borrows', '/holds', '/admin/overdue')}
+    assert large == small
+
+
+def backdate_due(record_id):
+    with app.app_context():
+        r = db.session.get(BorrowRecord, record_id)
+        r.due_date = '2000-01-01'
+        db.session.commit()

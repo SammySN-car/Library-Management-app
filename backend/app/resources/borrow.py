@@ -4,6 +4,7 @@ from flask_jwt_extended import jwt_required,get_jwt_identity
 from backend.utils.db import db
 from backend.models.models import Book,BorrowRecord,Hold,Users
 from backend.utils.jwt_utils import GONE,admin_required,current_user,user_required
+from sqlalchemy.orm import joinedload
 import datetime
 import os
 
@@ -117,10 +118,10 @@ class ViewBorrows(Resource):
         if user is None:
             return GONE
 
-        if user.role=='admin':
-            records=BorrowRecord.query.order_by(BorrowRecord.id.desc()).all()
-        else:
-            records=BorrowRecord.query.filter_by(user_id=user.id).order_by(BorrowRecord.id.desc()).all()
+        query=BorrowRecord.query.options(joinedload(BorrowRecord.book),joinedload(BorrowRecord.user))
+        if user.role!='admin':
+            query=query.filter_by(user_id=user.id)
+        records=query.order_by(BorrowRecord.id.desc()).all()
         all_records=[]
         for r in records:
             book=r.book
@@ -164,7 +165,8 @@ class OverdueLoans(Resource):
     @jwt_required()
     @admin_required
     def get(self):
-        records=(BorrowRecord.query.filter(BorrowRecord.status=='issued',BorrowRecord.due_date<today().isoformat())
+        records=(BorrowRecord.query.options(joinedload(BorrowRecord.book),joinedload(BorrowRecord.user))
+                 .filter(BorrowRecord.status=='issued',BorrowRecord.due_date<today().isoformat())
                  .order_by(BorrowRecord.due_date,BorrowRecord.id).all())
         overdue=[]
         for r in records:
