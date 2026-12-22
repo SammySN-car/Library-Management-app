@@ -29,7 +29,8 @@ class AdminReport(Resource):
             WHERE br.status='issued' AND br.due_date<:today
             ORDER BY br.due_date,br.id
         """)
-        overdue_list=[dict(row._mapping) for row in db.session.execute(overdue_sql,{"today":borrow.today().isoformat()})]
+        rows=db.session.execute(overdue_sql,{"today":borrow.today().isoformat()})
+        overdue_list=[dict(row._mapping) for row in rows]
         for row in overdue_list:
             row['days_late']=days_overdue(row['due_date'])
 
@@ -47,7 +48,8 @@ class AdminReport(Resource):
         popular_result=db.session.execute(popular_sql)
         popular_books=[dict(row._mapping) for row in popular_result]
 
-        return {'message':'here are the reports','genre_data':genre_data,'overdue_list':overdue_list,'total_fine':total_fine,'popular_books':popular_books},200
+        return {'message':'here are the reports','genre_data':genre_data,'overdue_list':overdue_list,
+                'total_fine':total_fine,'popular_books':popular_books},200
 
 class UserReport(Resource):
     @jwt_required()
@@ -59,7 +61,8 @@ class UserReport(Resource):
         active=[r for r in records if r.status=='issued']
         late=[days_overdue(r.due_date) for r in active]
 
-        return {'message':'here are the reports','total_borrowed':total_borrowed,'total_fine':total_fine,'active_borrows':len(active),
+        return {'message':'here are the reports','total_borrowed':total_borrowed,'total_fine':total_fine,
+                'active_borrows':len(active),
                 'overdue_count':sum(1 for d in late if d>0),'pending_fine':sum(late)*FINE_PER_DAY},200
 
 EXPORTS_DIR=os.path.abspath(os.path.join(os.path.dirname(__file__),'..','..','exports'))
@@ -74,7 +77,8 @@ def write_export(user_id):
         out.writerow(['title','author','isbn','issued','due','returned','fine','status'])
         for r in BorrowRecord.query.filter_by(user_id=int(user_id)).order_by(BorrowRecord.id).all():
             b=r.book
-            out.writerow([b.title if b else '',b.author if b else '',b.isbn if b else '',r.issue_date,r.due_date,r.return_date or '',r.fine_amount or 0,r.status])
+            out.writerow([b.title if b else '',b.author if b else '',b.isbn if b else '',r.issue_date,
+                          r.due_date,r.return_date or '',r.fine_amount or 0,r.status])
     return path
 
 

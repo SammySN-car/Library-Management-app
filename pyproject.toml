@@ -1,0 +1,13 @@
+[tool.ruff]
+line-length = 110
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "B"]
+
+[tool.ruff.lint.per-file-ignores]
+# The app object must exist before the resources and models that import it.
+"backend/run.py" = ["E402"]
+
+[tool.pytest.ini_options]
+testpaths = ["backend/tests"]

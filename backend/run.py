@@ -9,7 +9,8 @@ import os
 from werkzeug.security import generate_password_hash
 
 app = Flask(__name__)
-cors_origins = [o.strip() for o in os.getenv('LIBRARY_CORS_ORIGINS', 'http://localhost:5173').split(',') if o.strip()]
+cors_origins = [o.strip() for o in os.getenv('LIBRARY_CORS_ORIGINS', 'http://localhost:5173').split(',')
+                if o.strip()]
 CORS(app, resources={r"/*": {"origins": cors_origins}}, supports_credentials=True)
 
 app.config['JWT_SECRET_KEY'] = os.getenv('JWT_SECRET_KEY', 'dev-only-change-me')

@@ -8,9 +8,12 @@ from backend.utils.jwt_utils import admin_required
 from sqlalchemy import text
 
 
+FIELDS=('title','author','isbn','genre','total_copies','price')
+
+
 def _book_fields(data):
     """Clean book fields, or (None, error response)."""
-    f={k:(data.get(k).strip() if isinstance(data.get(k),str) else data.get(k)) for k in ('title','author','isbn','genre','total_copies','price')}
+    f={k:(data.get(k).strip() if isinstance(data.get(k),str) else data.get(k)) for k in FIELDS}
     if not all([f['title'],f['author'],f['isbn'],f['genre'],f['total_copies']]):
         return None,({'message':'require all details'},400)
     try:
@@ -29,7 +32,7 @@ class AddBook(Resource):
         f,error=_book_fields(json_body())
         if error:
             return error
-        title,author,isbn,genre,total_copies,price=(f[k] for k in ('title','author','isbn','genre','total_copies','price'))
+        title,author,isbn,genre,total_copies,price=(f[k] for k in FIELDS)
 
         existing=Book.query.filter_by(isbn=isbn).first()
         if existing:
@@ -56,7 +59,7 @@ class EditBook(Resource):
         f,error=_book_fields(json_body())
         if error:
             return error
-        title,author,isbn,genre,total_copies,price=(f[k] for k in ('title','author','isbn','genre','total_copies','price'))
+        title,author,isbn,genre,total_copies,price=(f[k] for k in FIELDS)
 
         book=db.session.get(Book,book_id)
         if not book:
@@ -107,8 +110,8 @@ class DeleteBook(Resource):
 
 # Case-insensitive, and every order ends on the id so equal keys cannot swap between pages.
 _TITLE='b.title COLLATE NOCASE, b.id'
-SORTS={'title':_TITLE,'author':f'b.author COLLATE NOCASE, {_TITLE}','genre':f'b.genre COLLATE NOCASE, {_TITLE}',
-       'available':f'b.available_copies DESC, {_TITLE}'}
+SORTS={'title':_TITLE,'author':f'b.author COLLATE NOCASE, {_TITLE}',
+       'genre':f'b.genre COLLATE NOCASE, {_TITLE}','available':f'b.available_copies DESC, {_TITLE}'}
 MAX_PER_PAGE=100
 
 
@@ -116,7 +119,7 @@ def _positive_int(value,name):
     try:
         number=int(value)
     except (TypeError,ValueError):
-        raise ValueError(f'{name} must be a whole number')
+        raise ValueError(f'{name} must be a whole number') from None
     if number<1:
         raise ValueError(f'{name} must be at least 1')
     return number
@@ -160,7 +163,8 @@ class ViewBooks(Resource):
             params.update(limit=per_page,offset=(page-1)*per_page)
         sql=text(f"""
             SELECT b.*,
-                (SELECT COUNT(*) FROM BORROW_RECORD br WHERE br.book_id = b.id AND br.status = 'issued') AS currently_issued
+                (SELECT COUNT(*) FROM BORROW_RECORD br
+                 WHERE br.book_id = b.id AND br.status = 'issued') AS currently_issued
             FROM BOOK b
             {where_sql}
             ORDER BY {SORTS[sort]}

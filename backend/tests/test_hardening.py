@@ -44,7 +44,7 @@ def test_email_is_case_insensitive_for_signup_and_login(client):
     dup = client.post('/register', json={'full_name': 'R', 'email_id': 'reader@example.COM', 'password': 'x',
                                          'address': 'a', 'pincode': 1})
     assert dup.status_code == 409
-    assert client.post('/login', json={'email_id': ' READER@example.com', 'password': 'pw'}).status_code == 200
+    login(client, ' READER@example.com', 'pw')
     assert client.post('/login', json={'email_id': 'admin@gmail.com', 'password': 'admin'}).status_code == 200
 
 
@@ -59,7 +59,8 @@ def test_token_for_a_deleted_account_is_a_401_not_a_500(client):
     with app.app_context():
         Users.query.filter_by(email_id='gone@example.com').delete()
         db.session.commit()
-    for method, path in [('get', '/borrows'), ('get', '/holds'), ('delete', '/holds/1'), ('put', '/admin/return/1')]:
+    calls = [('get', '/borrows'), ('get', '/holds'), ('delete', '/holds/1'), ('put', '/admin/return/1')]
+    for method, path in calls:
         res = getattr(client, method)(path, headers=reader)
         assert res.status_code in (401, 404), (path, res.status_code)
 
@@ -107,7 +108,8 @@ def test_admin_report_and_overdue_list_use_the_same_calendar_date(client, admin,
     reader = member(client, 'a@example.com')
     client.post('/borrow', headers=reader, json={'book_id': book_id})
     # Pretend it is the local morning after the due date while UTC is still on the due date.
-    due = datetime.date.fromisoformat(client.get('/borrows', headers=admin).get_json()['all_records'][0]['due_date'])
+    loan = client.get('/borrows', headers=admin).get_json()['all_records'][0]
+    due = datetime.date.fromisoformat(loan['due_date'])
     monkeypatch.setattr(borrow, 'today', lambda: due + datetime.timedelta(days=1))
     overdue = client.get('/admin/overdue', headers=admin).get_json()['overdue']
     report = client.get('/admin/reports', headers=admin).get_json()['overdue_list']

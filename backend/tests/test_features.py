@@ -7,7 +7,7 @@ import tempfile
 import pytest
 from sqlalchemy import create_engine, inspect
 
-from backend.tests.test_api import BOOK, add_book, login, member
+from backend.tests.test_api import add_book, login, member
 from backend.run import app
 from backend.models.models import Book, BorrowRecord, Hold, Users
 from backend.utils.db import db
@@ -59,7 +59,8 @@ def test_blocked_member_cannot_log_in_or_borrow_but_can_return(client, admin):
     assert client.post(f'/admin/members/{uid}/block', headers=admin).status_code == 200
     assert client.post('/login', json={'email_id': 'a@example.com', 'password': 'pw'}).status_code == 403
     assert client.post('/borrow', headers=reader, json={'book_id': book}).status_code == 403
-    assert client.post('/admin/issue', headers=admin, json={'book_id': book, 'user_id': uid}).status_code == 403
+    res = client.post('/admin/issue', headers=admin, json={'book_id': book, 'user_id': uid})
+    assert res.status_code == 403
     members = client.get('/admin/members', headers=admin).get_json()['all_users']
     assert members[0]['is_blocked'] is True
     assert client.put(f'/admin/return/{record}', headers=reader).status_code == 200
@@ -80,7 +81,8 @@ def test_only_admins_block_and_only_members_can_be_blocked(client, admin):
 def test_catalogue_search_filter_and_pages(client, admin):
     add_book(client, admin)
     add_book(client, admin, isbn='111', title='Emma', author='Jane Austen', genre='Classic')
-    add_book(client, admin, isbn='222', title='Persuasion', author='Jane Austen', genre='Classic', total_copies=1)
+    add_book(client, admin, isbn='222', title='Persuasion', author='Jane Austen', genre='Classic',
+             total_copies=1)
 
     def books(**params):
         return client.get('/books', headers=admin, query_string=params)
@@ -171,7 +173,8 @@ def test_upgrade_schema_adds_column_and_indexes_to_old_database():
                                 address TEXT, pincode INTEGER, role TEXT);
             INSERT INTO USERS VALUES (1, 'A', 'a@x', 'h', 'r', 1, 'user');
             CREATE TABLE BOOK (id INTEGER PRIMARY KEY, genre TEXT);
-            CREATE TABLE BORROW_RECORD (id INTEGER PRIMARY KEY, book_id INTEGER, user_id INTEGER, status TEXT);
+            CREATE TABLE BORROW_RECORD (id INTEGER PRIMARY KEY, book_id INTEGER, user_id INTEGER,
+                                        status TEXT);
             CREATE TABLE HOLD (id INTEGER PRIMARY KEY, book_id INTEGER, status TEXT);
         """)
     engine = create_engine(f'sqlite:///{path}')
@@ -180,7 +183,8 @@ def test_upgrade_schema_adds_column_and_indexes_to_old_database():
             upgrade_schema(conn)
     insp = inspect(engine)
     assert 'is_blocked' in {c['name'] for c in insp.get_columns('USERS')}
-    assert {'ix_borrow_user_status', 'ix_borrow_book_status'} <= {i['name'] for i in insp.get_indexes('BORROW_RECORD')}
+    indexes = {i['name'] for i in insp.get_indexes('BORROW_RECORD')}
+    assert {'ix_borrow_user_status', 'ix_borrow_book_status'} <= indexes
     with engine.connect() as conn:
         assert conn.exec_driver_sql('SELECT is_blocked FROM USERS').scalar() == 0
     engine.dispose()

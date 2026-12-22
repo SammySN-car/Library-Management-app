@@ -38,7 +38,7 @@ class Register(Resource):
         userd=find_user(email_id)
         if userd:
             return {"message":'User already exist'},409
-        
+
         hashed_password=generate_password_hash(password)
         uses=Users(
             full_name=full_name,email_id=email_id,password=hashed_password,address=address,pincode=pincode
@@ -51,7 +51,7 @@ class Register(Resource):
             return {"message":'User already exist'},409
 
         return {'message':'registered successfully'},201
-    
+
 class Login(Resource):
     def post(self):
         data=json_body()
@@ -60,17 +60,17 @@ class Login(Resource):
 
         if not all([email_id,password]):
             return {'message':'require all details'},400
-        
+
         user=find_user(email_id)
         if not user:
             return {"message":'wrong details'},401
-        
+
         if not check_password_hash(user.password,password):
             return {"message":'wrong details'},401
 
         if user.is_blocked:
             return {'message':'This account is blocked. Please contact the library.'},403
-        
+
         access_token=create_access_token(identity=str(user.id),expires_delta=datetime.timedelta(days=1))
-        
+
         return {'message':'logged in','token':access_token,'role':user.role,'id':user.id},200

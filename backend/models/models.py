@@ -37,7 +37,8 @@ class BorrowRecord(db.Model):
     due_date=db.Column(db.String,nullable=False)
     return_date=db.Column(db.String)
     fine_amount=db.Column(db.Integer,default=0)
-    status=db.Column(db.String,db.CheckConstraint("status in ('issued','returned','overdue')"),nullable=False,default='issued')
+    status=db.Column(db.String,db.CheckConstraint("status in ('issued','returned','overdue')"),
+                     nullable=False,default='issued')
 
 class Hold(db.Model):
     """A member waiting for a copy of a book that is fully out. Served first come, first served."""
@@ -46,4 +47,5 @@ class Hold(db.Model):
     book_id=db.Column(db.Integer,db.ForeignKey('BOOK.id',ondelete='CASCADE'),nullable=False)
     user_id=db.Column(db.Integer,db.ForeignKey('USERS.id',ondelete='CASCADE'),nullable=False)
     placed_at=db.Column(db.String,nullable=False)
-    status=db.Column(db.String,db.CheckConstraint("status in ('waiting','fulfilled','cancelled')"),nullable=False,default='waiting')
+    status=db.Column(db.String,db.CheckConstraint("status in ('waiting','fulfilled','cancelled')"),
+                     nullable=False,default='waiting')

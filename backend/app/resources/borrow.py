@@ -70,7 +70,7 @@ class IssueBook(Resource):
         book=db.session.get(Book,book_id)
         if not book:
             return {'message':'book not found'},404
-        
+
         user=db.session.get(Users,user_id)
         if not user or user.role!='user':
             return {'message':'member not found'},404
@@ -91,7 +91,7 @@ class ReturnBook(Resource):
         # Only the desk (admin) or the borrower may return a loan.
         if not record or not caller or (caller.role!='admin' and caller.id!=record.user_id):
             return {'message':'record not found'},404
-        
+
         if record.status=='returned':
             return {'message':'book already returned'},409
 
