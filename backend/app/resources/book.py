@@ -104,15 +104,66 @@ class DeleteBook(Resource):
         db.session.commit()
         return {'message':'book deleted successfully'},200
 
+SORTS={'title':'b.title','author':'b.author, b.title','genre':'b.genre, b.title','available':'b.available_copies DESC, b.title'}
+MAX_PER_PAGE=100
+
+
+def _positive_int(value,name):
+    try:
+        number=int(value)
+    except (TypeError,ValueError):
+        raise ValueError(f'{name} must be a whole number')
+    if number<1:
+        raise ValueError(f'{name} must be at least 1')
+    return number
+
+
 class ViewBooks(Resource):
+    """The catalogue. Optional query params: q (title/author/ISBN/genre contains), genre (exact),
+    available=1 (copies on the shelf), sort (title|author|genre|available), page and per_page.
+    Without page every match is returned, as before."""
     @jwt_required()
     def get(self):
-        sql=text("""
+        args=request.args
+        where,params=[],{}
+        q=(args.get('q') or '').strip()
+        if q:
+            where.append("(b.title LIKE :q ESCAPE '\\' OR b.author LIKE :q ESCAPE '\\'"
+                         " OR b.isbn LIKE :q ESCAPE '\\' OR b.genre LIKE :q ESCAPE '\\')")
+            literal=q.replace('\\','\\\\').replace('%','\\%').replace('_','\\_')
+            params['q']=f'%{literal}%'
+        genre=(args.get('genre') or '').strip()
+        if genre:
+            where.append("LOWER(b.genre)=LOWER(:genre)")
+            params['genre']=genre
+        if args.get('available','').lower() in ('1','true','yes'):
+            where.append("b.available_copies>0")
+        sort=args.get('sort','title')
+        if sort not in SORTS:
+            return {'message':f"sort must be one of: {', '.join(SORTS)}"},400
+        where_sql=f"WHERE {' AND '.join(where)}" if where else ''
+
+        try:
+            page=_positive_int(args['page'],'page') if 'page' in args else None
+            per_page=min(_positive_int(args.get('per_page',20),'per_page'),MAX_PER_PAGE)
+        except ValueError as e:
+            return {'message':str(e)},400
+
+        total=db.session.execute(text(f"SELECT COUNT(*) FROM BOOK b {where_sql}"),params).scalar()
+        limit_sql=''
+        if page:
+            limit_sql='LIMIT :limit OFFSET :offset'
+            params.update(limit=per_page,offset=(page-1)*per_page)
+        sql=text(f"""
             SELECT b.*,
                 (SELECT COUNT(*) FROM BORROW_RECORD br WHERE br.book_id = b.id AND br.status = 'issued') AS currently_issued
             FROM BOOK b
-            ORDER BY b.title
+            {where_sql}
+            ORDER BY {SORTS[sort]}
+            {limit_sql}
         """)
-        result=db.session.execute(sql)
-        books=[dict(row._mapping) for row in result]
-        return {'message':'here are the details','all_books':books},200
+        books=[dict(row._mapping) for row in db.session.execute(sql,params)]
+        body={'message':'here are the details','all_books':books,'total':total}
+        if page:
+            body.update(page=page,per_page=per_page,pages=-(-total//per_page))
+        return body,200
