@@ -2,18 +2,23 @@ from flask_restful import Resource
 from flask import request
 from flask_jwt_extended import jwt_required,get_jwt_identity
 from backend.utils.db import db
-from backend.models.models import Book,BorrowRecord,Users
+from backend.models.models import Book,BorrowRecord,Hold,Users
 from backend.utils.jwt_utils import admin_required,user_required
 import datetime
+import os
 
-LOAN_DAYS=14
-FINE_PER_DAY=1
+LOAN_DAYS=int(os.getenv('LIBRARY_LOAN_DAYS',14))
+FINE_PER_DAY=int(os.getenv('LIBRARY_FINE_PER_DAY',1))
+
+
+def days_overdue(due_date,on=None):
+    """Whole days past due_date (ISO string) as of `on` (default today); 0 if not late."""
+    return max(((on or datetime.date.today())-datetime.date.fromisoformat(due_date)).days,0)
 
 
 def fine_for(due_date,on=None):
-    """Fine for a loan due on due_date (ISO string) if settled on `on` (default today)."""
-    days_late=((on or datetime.date.today())-datetime.date.fromisoformat(due_date)).days
-    return max(days_late,0)*FINE_PER_DAY
+    """Fine for a loan due on due_date if settled on `on` (default today)."""
+    return days_overdue(due_date,on)*FINE_PER_DAY
 
 
 def _lend(book, user_id):
@@ -22,6 +27,13 @@ def _lend(book, user_id):
         return None,({'message':'no copies available'},409)
     if BorrowRecord.query.filter_by(book_id=book.id,user_id=int(user_id),status='issued').first():
         return None,({'message':'This member already has a copy of this book'},409)
+    # Copies on the shelf go to the front of the hold queue first.
+    queue=Hold.query.filter_by(book_id=book.id,status='waiting').order_by(Hold.id).all()
+    mine=next((h for h in queue if h.user_id==int(user_id)),None)
+    if queue and (mine is None or queue.index(mine)>=book.available_copies):
+        return None,({'message':'This book is reserved for members on the hold list'},409)
+    if mine:
+        mine.status='fulfilled'
     now=datetime.datetime.now()
     record=BorrowRecord(book_id=book.id,user_id=int(user_id),issue_date=now.strftime('%Y-%m-%d'),
                         due_date=(now+datetime.timedelta(days=LOAN_DAYS)).strftime('%Y-%m-%d'))
@@ -48,6 +60,8 @@ class IssueBook(Resource):
         user=db.session.get(Users,user_id)
         if not user or user.role!='user':
             return {'message':'member not found'},404
+        if user.is_blocked:
+            return {'message':'This member is blocked'},403
 
         record,error=_lend(book,user_id)
         if error:
@@ -91,14 +105,14 @@ class ViewBorrows(Resource):
         for r in records:
             book=r.book
             # Overdue is derived: a loan past its due date that is still out.
-            fine_so_far=fine_for(r.due_date) if r.status=='issued' else 0
+            late=days_overdue(r.due_date) if r.status=='issued' else 0
             all_records.append({
                 'id':r.id,'book_id':r.book_id,'book_title':book.title if book else 'Unknown',
                 'user_id':r.user_id,'issue_date':r.issue_date,'due_date':r.due_date,
                 'return_date':r.return_date,'fine_amount':r.fine_amount,'status':r.status,
                 'book_author':book.author if book else '','user_name':r.user.full_name if r.user else '',
-                'overdue':fine_so_far>0,
-                'fine_so_far':fine_so_far
+                'overdue':late>0,
+                'fine_so_far':late*FINE_PER_DAY
             })
 
         return {'message':'here are the details','all_records':all_records},200
@@ -123,3 +137,23 @@ class UserBorrowBook(Resource):
             return error
 
         return {'message':'book borrowed successfully','record_id':record.id},201
+
+
+class OverdueLoans(Resource):
+    """Loans still out past their due date, most overdue first, with the fine accrued so far."""
+    @jwt_required()
+    @admin_required
+    def get(self):
+        today=datetime.date.today().isoformat()
+        records=(BorrowRecord.query.filter(BorrowRecord.status=='issued',BorrowRecord.due_date<today)
+                 .order_by(BorrowRecord.due_date,BorrowRecord.id).all())
+        overdue=[]
+        for r in records:
+            late=days_overdue(r.due_date)
+            overdue.append({
+                'id':r.id,'book_id':r.book_id,'book_title':r.book.title,'user_id':r.user_id,
+                'user_name':r.user.full_name,'email_id':r.user.email_id,'issue_date':r.issue_date,
+                'due_date':r.due_date,'days_late':late,'fine_so_far':late*FINE_PER_DAY
+            })
+        return {'message':'here are the details','overdue':overdue,
+                'total_outstanding':sum(o['fine_so_far'] for o in overdue)},200

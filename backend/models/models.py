@@ -9,8 +9,10 @@ class Users(db.Model):
     address=db.Column(db.String,nullable=False)
     pincode=db.Column(db.Integer,nullable=False)
     role=db.Column(db.String,db.CheckConstraint("role in ('admin','user')"),nullable=False,default='user')
+    is_blocked=db.Column(db.Boolean,nullable=False,default=False,server_default='0')
 
     borrow_records=db.relationship('BorrowRecord',backref='user',cascade='all,delete')
+    holds=db.relationship('Hold',backref='user',cascade='all,delete')
 
 class Book(db.Model):
     __tablename__='BOOK'
@@ -24,6 +26,7 @@ class Book(db.Model):
     price=db.Column(db.Integer,nullable=False,default=0)
 
     borrow_records=db.relationship('BorrowRecord',backref='book',cascade='all,delete')
+    holds=db.relationship('Hold',backref='book',cascade='all,delete')
 
 class BorrowRecord(db.Model):
     __tablename__='BORROW_RECORD'
@@ -35,3 +38,12 @@ class BorrowRecord(db.Model):
     return_date=db.Column(db.String)
     fine_amount=db.Column(db.Integer,default=0)
     status=db.Column(db.String,db.CheckConstraint("status in ('issued','returned','overdue')"),nullable=False,default='issued')
+
+class Hold(db.Model):
+    """A member waiting for a copy of a book that is fully out. Served first come, first served."""
+    __tablename__='HOLD'
+    id=db.Column(db.Integer,primary_key=True,autoincrement=True)
+    book_id=db.Column(db.Integer,db.ForeignKey('BOOK.id',ondelete='CASCADE'),nullable=False)
+    user_id=db.Column(db.Integer,db.ForeignKey('USERS.id',ondelete='CASCADE'),nullable=False)
+    placed_at=db.Column(db.String,nullable=False)
+    status=db.Column(db.String,db.CheckConstraint("status in ('waiting','fulfilled','cancelled')"),nullable=False,default='waiting')

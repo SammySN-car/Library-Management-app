@@ -3,6 +3,7 @@ from flask_restful import Resource
 from flask_jwt_extended import jwt_required,get_jwt_identity
 from backend.utils.db import db
 from backend.models.models import BorrowRecord
+from backend.app.resources.borrow import days_overdue,FINE_PER_DAY
 from backend.utils.jwt_utils import admin_required
 from sqlalchemy import text
 import csv
@@ -52,9 +53,11 @@ class UserReport(Resource):
         records=BorrowRecord.query.filter_by(user_id=int(user_id)).all()
         total_borrowed=len(records)
         total_fine=sum(r.fine_amount or 0 for r in records)
-        active=len([r for r in records if r.status=='issued'])
+        active=[r for r in records if r.status=='issued']
+        late=[days_overdue(r.due_date) for r in active]
 
-        return {'message':'here are the reports','total_borrowed':total_borrowed,'total_fine':total_fine,'active_borrows':active},200
+        return {'message':'here are the reports','total_borrowed':total_borrowed,'total_fine':total_fine,'active_borrows':len(active),
+                'overdue_count':sum(1 for d in late if d>0),'pending_fine':sum(late)*FINE_PER_DAY},200
 
 EXPORTS_DIR=os.path.abspath(os.path.join(os.path.dirname(__file__),'..','..','exports'))
 

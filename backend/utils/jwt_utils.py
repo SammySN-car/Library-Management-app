@@ -14,6 +14,8 @@ def _role_required(role,denied):
                 return {'message':'account not found, please log in again'},401
             if user.role!=role:
                 return {'message':denied},403
+            if user.is_blocked:
+                return {'message':'This account is blocked. Please contact the library.'},403
             return fn(*args,**kwargs)
         return wrapper
     return decorator

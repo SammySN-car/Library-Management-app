@@ -47,6 +47,9 @@ class Login(Resource):
         
         if not check_password_hash(user.password,password):
             return {"message":'wrong details'},401
+
+        if user.is_blocked:
+            return {'message':'This account is blocked. Please contact the library.'},403
         
         access_token=create_access_token(identity=str(user.id),expires_delta=datetime.timedelta(days=1))
         
