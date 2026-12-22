@@ -1,5 +1,6 @@
 from flask_restful import Resource
 from flask import request
+from backend.utils.http import json_body
 from flask_jwt_extended import jwt_required
 from backend.utils.db import db
 from backend.models.models import Book,BorrowRecord
@@ -25,7 +26,7 @@ class AddBook(Resource):
     @jwt_required()
     @admin_required
     def post(self):
-        f,error=_book_fields(request.get_json() or {})
+        f,error=_book_fields(json_body())
         if error:
             return error
         title,author,isbn,genre,total_copies,price=(f[k] for k in ('title','author','isbn','genre','total_copies','price'))
@@ -52,7 +53,7 @@ class EditBook(Resource):
     @jwt_required()
     @admin_required
     def put(self,book_id):
-        f,error=_book_fields(request.get_json() or {})
+        f,error=_book_fields(json_body())
         if error:
             return error
         title,author,isbn,genre,total_copies,price=(f[k] for k in ('title','author','isbn','genre','total_copies','price'))

@@ -1,5 +1,5 @@
 from flask_restful import Resource
-from flask import request
+from backend.utils.http import json_body
 from flask_jwt_extended import jwt_required,get_jwt_identity
 from backend.utils.db import db
 from backend.models.models import Book,BorrowRecord,Hold,Users
@@ -46,7 +46,7 @@ class IssueBook(Resource):
     @jwt_required()
     @admin_required
     def post(self):
-        data=request.get_json()
+        data=json_body()
         book_id=data.get('book_id')
         user_id=data.get('user_id')
 
@@ -122,7 +122,7 @@ class UserBorrowBook(Resource):
     @user_required
     def post(self):
         user_id=get_jwt_identity()
-        data=request.get_json() or {}
+        data=json_body()
         book_id=data.get('book_id')
 
         if not book_id:

@@ -1,5 +1,5 @@
 from flask_restful import Resource
-from flask import request
+from backend.utils.http import json_body
 from flask_jwt_extended import jwt_required,get_jwt_identity
 from backend.utils.db import db
 from backend.models.models import Book,BorrowRecord,Hold,Users
@@ -32,7 +32,7 @@ class Holds(Resource):
     def post(self):
         """Join the queue for a book with no copies on the shelf."""
         user_id=int(get_jwt_identity())
-        book_id=(request.get_json() or {}).get('book_id')
+        book_id=json_body().get('book_id')
         if not book_id:
             return {'message':'require book_id'},400
         book=db.session.get(Book,book_id)

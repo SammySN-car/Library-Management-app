@@ -1,5 +1,5 @@
 from backend.utils.db import db
-from flask import request
+from backend.utils.http import json_body
 from flask_restful import Resource
 from werkzeug.security import generate_password_hash,check_password_hash
 import datetime
@@ -9,7 +9,7 @@ from backend.models.models import Users
 class Register(Resource):
     """Register a member account; the password is stored hashed."""
     def post(self):
-        data=request.get_json()
+        data=json_body()
         full_name=data.get('full_name')
         email_id=data.get('email_id')
         password=data.get('password')
@@ -34,7 +34,7 @@ class Register(Resource):
     
 class Login(Resource):
     def post(self):
-        data=request.get_json()
+        data=json_body()
         email_id=data.get('email_id')
         password=data.get('password')
 
