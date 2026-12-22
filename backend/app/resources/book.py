@@ -41,7 +41,7 @@ class AddBook(Resource):
             genre=genre,
             total_copies=total_copies,
             available_copies=total_copies,
-            price=price or 0
+            price=price
         )
         db.session.add(book)
         db.session.commit()
@@ -57,7 +57,7 @@ class EditBook(Resource):
             return error
         title,author,isbn,genre,total_copies,price=(f[k] for k in ('title','author','isbn','genre','total_copies','price'))
 
-        book=Book.query.get(book_id)
+        book=db.session.get(Book,book_id)
         if not book:
             return {'message':'book not found'},404
 
@@ -76,7 +76,7 @@ class EditBook(Resource):
         book.genre=genre
         book.total_copies=total_copies
         book.available_copies=total_copies - issued
-        book.price=price or 0
+        book.price=price
 
         db.session.commit()
         return {'message':'book updated successfully'},200
@@ -84,7 +84,7 @@ class EditBook(Resource):
     @jwt_required()
     @admin_required
     def get(self,book_id):
-        book=Book.query.get(book_id)
+        book=db.session.get(Book,book_id)
         if not book:
             return {'message':'book not found'},404
         book_details={'id':book.id,'title':book.title,'author':book.author,'isbn':book.isbn,'genre':book.genre,'total_copies':book.total_copies,'available_copies':book.available_copies,'price':book.price}

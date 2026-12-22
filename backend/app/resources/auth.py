@@ -1,4 +1,3 @@
-"""Imports the database object db from the backend.utils.db module. This makes the db object available for use within the auth module. The db object provides access to database functionalities."""
 from backend.utils.db import db
 from flask import request
 from flask_restful import Resource
@@ -8,7 +7,7 @@ from flask_jwt_extended import create_access_token
 from backend.models.models import Users
 
 class Register(Resource):
-    """Receives JSON data containing user details such as full_name, email_id, password, address, and pincode via a POST request. It validates that all required fields are present and checks if a user with the provided email_id already exists in the database. If validation passes and the user is new, it hashes the password, creates a new Users record, and commits the registration to the database."""
+    """Register a member account; the password is stored hashed."""
     def post(self):
         data=request.get_json()
         full_name=data.get('full_name')

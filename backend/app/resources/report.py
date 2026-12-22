@@ -1,7 +1,8 @@
+from flask import send_file
 from flask_restful import Resource
 from flask_jwt_extended import jwt_required,get_jwt_identity
 from backend.utils.db import db
-from backend.models.models import Users,Book,BorrowRecord
+from backend.models.models import BorrowRecord
 from backend.utils.jwt_utils import admin_required
 from sqlalchemy import text
 import csv
@@ -75,26 +76,20 @@ class CSVExport(Resource):
     @jwt_required()
     def get(self):
         user_id = get_jwt_identity()
-        # backend/celery_tasks.py has no task, so the old export never produced a file.
         write_export(user_id)
         return {'message': 'CSV export ready', 'file_name': f"user_{user_id}_export.csv"}, 202
 
 class CSVDownload(Resource):
     @jwt_required()
     def get(self, file_name):
-        import os
-        from flask import send_file
         user_id = get_jwt_identity()
         expected_file = f"user_{user_id}_export.csv"
 
         if file_name != expected_file:
             return {"message": "You are not authenticated for this file"}, 403
-        
-        # Target path for exported csv inside backend
-        file_path = os.path.join(EXPORTS_DIR, expected_file)
 
+        file_path = os.path.join(EXPORTS_DIR, expected_file)
         if os.path.exists(file_path):
             return send_file(file_path, as_attachment=True)
-        else:
-            return {"message": "Either file has not been completed yet or you have not exported the file"}, 404
+        return {"message": "Either file has not been completed yet or you have not exported the file"}, 404
 
