@@ -1,6 +1,7 @@
 """Regression tests for failure modes found in review: bad request bodies, stale tokens, races,
 N+1 queries, report dates and catalogue ordering."""
 import pytest
+from sqlalchemy.orm.attributes import set_committed_value
 
 from backend.tests.test_api import add_book, login, member
 from backend.run import app
@@ -58,3 +59,40 @@ def test_token_for_a_deleted_account_is_a_401_not_a_500(client):
     for method, path in [('get', '/borrows'), ('get', '/holds'), ('delete', '/holds/1'), ('put', '/admin/return/1')]:
         res = getattr(client, method)(path, headers=reader)
         assert res.status_code in (401, 404), (path, res.status_code)
+
+
+def test_last_copy_is_not_lent_twice_when_stock_was_read_stale(client, admin):
+    from backend.app.resources.borrow import _lend
+    book_id = add_book(client, admin, total_copies=1)
+    member(client, 'b@example.com')
+    with app.app_context():
+        b = Users.query.filter_by(email_id='b@example.com').first().id
+        book = db.session.get(Book, book_id)
+        assert book.available_copies == 1  # this request read one copy on the shelf...
+        with db.engine.begin() as conn:  # ...then a concurrent request lent it
+            conn.exec_driver_sql('UPDATE BOOK SET available_copies = 0 WHERE id = ?', (book_id,))
+        _, error = _lend(book, b)
+        assert error is not None and error[1] == 409
+        assert BorrowRecord.query.count() == 0
+        assert db.session.get(Book, book_id).available_copies == 0
+
+
+def test_a_loan_returned_twice_concurrently_restocks_once(client, admin, monkeypatch):
+    book_id = add_book(client, admin, total_copies=1)
+    reader = member(client, 'a@example.com')
+    record = client.post('/borrow', headers=reader, json={'book_id': book_id}).get_json()['record_id']
+    assert client.put(f'/admin/return/{record}', headers=admin).status_code == 200
+
+    # The second request loaded the record while it was still open (without dirtying it).
+    real_get = db.session.get
+
+    def stale_get(model, ident, *args, **kwargs):
+        obj = real_get(model, ident, *args, **kwargs)
+        if model is BorrowRecord and obj is not None:
+            set_committed_value(obj, 'status', 'issued')
+        return obj
+    monkeypatch.setattr(db.session, 'get', stale_get, raising=False)
+    assert client.put(f'/admin/return/{record}', headers=admin).status_code == 409
+    monkeypatch.undo()
+    with app.app_context():
+        assert db.session.get(Book, book_id).available_copies == 1

@@ -32,12 +32,19 @@ def _lend(book, user_id):
     mine=next((h for h in queue if h.user_id==int(user_id)),None)
     if queue and (mine is None or queue.index(mine)>=book.available_copies):
         return None,({'message':'This book is reserved for members on the hold list'},409)
+    # Decrement in SQL, guarded on stock: two requests that both read the last copy as available
+    # would otherwise both write available_copies=0 and lend one copy twice.
+    taken=(Book.query.filter(Book.id==book.id,Book.available_copies>0)
+           .update({Book.available_copies:Book.available_copies-1},synchronize_session=False))
+    db.session.expire(book,['available_copies'])
+    if not taken:
+        db.session.rollback()
+        return None,({'message':'no copies available'},409)
     if mine:
         mine.status='fulfilled'
     now=datetime.datetime.now()
     record=BorrowRecord(book_id=book.id,user_id=int(user_id),issue_date=now.strftime('%Y-%m-%d'),
                         due_date=(now+datetime.timedelta(days=LOAN_DAYS)).strftime('%Y-%m-%d'))
-    book.available_copies-=1
     db.session.add(record)
     db.session.commit()
     return record,None
@@ -82,11 +89,17 @@ class ReturnBook(Resource):
             return {'message':'book already returned'},409
 
         fine=fine_for(record.due_date)
-        record.return_date=datetime.date.today().isoformat()
-        record.fine_amount=fine
-        record.status='returned'
-        record.book.available_copies+=1
-
+        # Close the loan only if it is still open, and restock in SQL: two concurrent returns of
+        # the same loan would otherwise both pass the check above and add two copies back.
+        closed=(BorrowRecord.query.filter(BorrowRecord.id==record.id,BorrowRecord.status!='returned')
+                .update({BorrowRecord.status:'returned',BorrowRecord.fine_amount:fine,
+                         BorrowRecord.return_date:datetime.date.today().isoformat()},
+                        synchronize_session=False))
+        if not closed:
+            db.session.rollback()
+            return {'message':'book already returned'},409
+        (Book.query.filter(Book.id==record.book_id)
+         .update({Book.available_copies:Book.available_copies+1},synchronize_session=False))
         db.session.commit()
 
         return {'message':'book returned successfully','fine_amount':fine},200
