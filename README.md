@@ -90,6 +90,19 @@ A premium full-stack web application designed for digital library cataloging and
 *   `GET /user/export_csv` - Trigger Celery job for exporting CSV.
 *   `GET /user/export_csv/<file_name>` - Download completed CSV export.
 
+### Catalogue search, holds, fines and members
+*   `GET /books?q=&genre=&available=1&sort=title|author|genre|available&page=&per_page=` - All parameters optional. `q` matches title, author, ISBN or genre; without `page` every match is returned. The response adds `total`, and `page`/`per_page`/`pages` when paged (`per_page` max 100).
+*   `GET /holds` - Waiting holds with queue position: your own, or everyone's for the librarian.
+*   `POST /holds` `{"book_id"}` - Join the queue for a book with no copies on the shelf. Returned copies go to the front of the queue first.
+*   `DELETE /holds/<id>` - Cancel a hold (its member or the librarian).
+*   `GET /admin/overdue` - Loans past due, most overdue first, with days late, fine so far and `total_outstanding`.
+*   `POST` / `DELETE /admin/members/<id>/block` - Block or unblock a member. Blocked members cannot log in, borrow or place holds (their waiting holds are cancelled) but can still return books. `GET /admin/members` includes `is_blocked`.
+*   `GET /user/reports` also returns `overdue_count` and `pending_fine`.
+*   `GET /health` - `{"status": "ok"}` when the API and database respond; 503 otherwise. No auth.
+
+### Configuration
+Environment variables (see `backend/.env.example`): `JWT_SECRET_KEY`, `ADMIN_PASSWORD` (seeded librarian, default `admin`), `LIBRARY_CORS_ORIGINS` (comma-separated, default `http://localhost:5173`), `LIBRARY_LOAN_DAYS` (14), `LIBRARY_FINE_PER_DAY` (1), `LIBRARY_DB_PATH`. Existing databases are upgraded in place on start-up (new `is_blocked` column and lookup indexes).
+
 ---
 
 ## Tests
@@ -99,7 +112,7 @@ pip install pytest
 python -m pytest backend/tests
 ```
 
-The tests use a throwaway SQLite file (`LIBRARY_DB_PATH`). They cover who may return a loan, one active copy per member, issuing only to members, ISBN conflicts on edit, input validation and the CSV export.
+The tests use a throwaway SQLite file (`LIBRARY_DB_PATH`). They cover who may return a loan, one active copy per member, issuing only to members, ISBN conflicts on edit, input validation, the CSV export, blocking, catalogue search and paging, overdue fines, the hold queue, the health check and the schema upgrade.
 
 ## Interface
 
