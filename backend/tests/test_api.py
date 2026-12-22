@@ -28,7 +28,8 @@ def login(client, email, password):
 
 
 def member(client, email):
-    res = client.post('/register', json={'full_name': email.split('@')[0], 'email_id': email, 'password': 'pw',
+    res = client.post('/register', json={'full_name': email.split('@')[0], 'email_id': email,
+                                         'password': 'pw',
                                          'address': '1 Road', 'pincode': 400001})
     assert res.status_code == 201, res.get_json()
     return login(client, email, 'pw')
@@ -39,7 +40,8 @@ def admin(client):
     return login(client, 'ADMIN@gmail.com', 'admin')
 
 
-BOOK = {'title': 'Dune', 'author': 'Frank Herbert', 'isbn': '9780441013593', 'genre': 'Sci-fi', 'total_copies': 2, 'price': 10}
+BOOK = {'title': 'Dune', 'author': 'Frank Herbert', 'isbn': '9780441013593', 'genre': 'Sci-fi',
+        'total_copies': 2, 'price': 10}
 
 
 def add_book(client, admin, **changes):
@@ -69,7 +71,8 @@ def test_desk_cannot_issue_to_an_admin(client, admin):
     book = add_book(client, admin)
     with app.app_context():
         admin_id = Users.query.filter_by(role='admin').first().id
-    assert client.post('/admin/issue', headers=admin, json={'book_id': book, 'user_id': admin_id}).status_code == 404
+    res = client.post('/admin/issue', headers=admin, json={'book_id': book, 'user_id': admin_id})
+    assert res.status_code == 404
 
 
 def test_duplicate_isbn_on_edit_is_a_conflict(client, admin):
